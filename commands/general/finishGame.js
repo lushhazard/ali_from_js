@@ -29,7 +29,7 @@ module.exports = {
         const focusedOption = interaction.options.getFocused(true);
         const filtered = choices.filter(choice => choice.startsWith(focusedOption.value));
         await interaction.respond(
-            filtered.map(choice => ({ name: choice, value: choice })),
+            filtered.slice(0, 25).map(choice => ({ name: choice, value: choice })),
         );
     },
     async execute(interaction) {
