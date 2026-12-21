@@ -6,7 +6,6 @@ const { initWatchers, startWatcher, getWebsite } = require('./commands/utility/s
 const Watcher = require('./models/watcherSchema.js');
 const mongoose = require('mongoose');
 const pendingApprovals = new Map();
-module.exports = pendingApprovals;
 
 
 mongoose.connect(config.mongoURI, {
