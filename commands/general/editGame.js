@@ -90,16 +90,21 @@ module.exports = {
                 const collector = interaction.channel.createMessageCollector({ filter: collectorFilter, time: 30_000, max: 1 });
 
                 collector.on('collect', async (m) => {
-                    let sentNumber = Number(m.content);
-                    if (isNaN(sentNumber)) {
-                        return m.reply("Your message contains other stuff than numbers. Try again my friend.");
-                    } else if (pins[sentNumber - 1] === undefined) {
-                        return m.reply("Your number... is not on the list my friend.");
-                    }
+                    try {
+                        let sentNumber = Number(m.content);
+                        if (isNaN(sentNumber)) {
+                            return await m.reply("Your message contains other stuff than numbers. Try again my friend.");
+                        } else if (pins[sentNumber - 1] === undefined) {
+                            return await m.reply("Your number... is not on the list my friend.");
+                        }
 
-                    gameDetails.savedInfo.splice(sentNumber - 1, 1);
-                    await gameDetails.save();
-                    await m.reply("Successfully removed the pin.");
+                        gameDetails.savedInfo.splice(sentNumber - 1, 1);
+                        await gameDetails.save();
+                        await m.reply("Successfully removed the pin.");
+                    } catch (error) {
+                        console.error('removepin failed:', error);
+                        await replyCollectorError(m);
+                    }
                 });
 
             } else if (currentOption === 'editpin') {
@@ -116,23 +121,33 @@ module.exports = {
                 const numberCollector = interaction.channel.createMessageCollector({ filter, time: 30_000, max: 1 });
 
                 numberCollector.on('collect', async (m) => {
-                    const selectedIndex = Number(m.content) - 1;
+                    try {
+                        const selectedIndex = Number(m.content) - 1;
 
-                    if (isNaN(selectedIndex) || !pins[selectedIndex]) {
-                        return m.reply("That index does not exist in my records. Operational canceled.");
+                        if (isNaN(selectedIndex) || !pins[selectedIndex]) {
+                            return await m.reply("That index does not exist in my records. Operational canceled.");
+                        }
+
+                        await m.reply(`You chose pin #${selectedIndex + 1}. Now, please send the **new text** for this pin:`);
+
+                        const textCollector = interaction.channel.createMessageCollector({ filter, time: 30_000, max: 1 });
+
+                        textCollector.on('collect', async (textMsg) => {
+                            try {
+                                const newText = textMsg.content;
+                                gameDetails.savedInfo[selectedIndex] = newText;
+
+                                await gameDetails.save();
+                                await textMsg.reply("The pin has been successfully updated, my friend!");
+                            } catch (error) {
+                                console.error('editpin text step failed:', error);
+                                await replyCollectorError(textMsg);
+                            }
+                        });
+                    } catch (error) {
+                        console.error('editpin number step failed:', error);
+                        await replyCollectorError(m);
                     }
-
-                    await m.reply(`You chose pin #${selectedIndex + 1}. Now, please send the **new text** for this pin:`);
-
-                    const textCollector = interaction.channel.createMessageCollector({ filter, time: 30_000, max: 1 });
-
-                    textCollector.on('collect', async (textMsg) => {
-                        const newText = textMsg.content;
-                        gameDetails.savedInfo[selectedIndex] = newText;
-
-                        await gameDetails.save();
-                        await textMsg.reply("The pin has been successfully updated, my friend!");
-                    });
                 });
 
             } else if (currentOption === 'description') {
@@ -148,4 +163,13 @@ module.exports = {
         }
     }
 };
+
+// collector callbacks run outside execute's try/catch, so they report their own errors
+async function replyCollectorError(message) {
+    try {
+        await message.reply(`-# error: \nMy notebook caught on fire, i'll fetch a new one... Ali apologizes for this inconvenience.`);
+    } catch (error) {
+        console.error('Could not send the error reply:', error);
+    }
+}
 
