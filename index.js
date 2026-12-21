@@ -67,10 +67,14 @@ client.on(Events.InteractionCreate, async interaction => {
             await command.execute(interaction);
         } catch (error) {
             console.error(error);
-            if (interaction.replied || interaction.deferred) {
-                await interaction.followUp({ content: 'There was an error while executing this command!', flags: MessageFlags.Ephemeral });
-            } else {
-                await interaction.reply({ content: 'There was an error while executing this command!', flags: MessageFlags.Ephemeral });
+            try {
+                if (interaction.replied || interaction.deferred) {
+                    await interaction.followUp({ content: 'There was an error while executing this command!', flags: MessageFlags.Ephemeral });
+                } else {
+                    await interaction.reply({ content: 'There was an error while executing this command!', flags: MessageFlags.Ephemeral });
+                }
+            } catch (replyError) {
+                console.error('Could not send the error reply:', replyError);
             }
         }
     } else if (interaction.isAutocomplete()) {
@@ -94,52 +98,72 @@ client.on(Events.InteractionCreate, async interaction => {
         if (!interaction.customId.startsWith('approve_') && !interaction.customId.startsWith('deny_')) {
             return;
         }
-        const [action, requestId] = interaction.customId.split('_');
-        const request = interaction.client.pendingApprovals.get(requestId);
-
-        if (!request) {
-            await interaction.reply({ content: 'Ali is having trouble finding your request.', flags: MessageFlags.Ephemeral });
-            return;
+        try {
+            await handleApprovalButton(interaction);
+        } catch (error) {
+            console.error('Approval button error:', error);
         }
-        const { userId, url, intervalHours } = request;
-
-        if (interaction.user.id !== config.ownerId) {
-            await interaction.reply({ content: "nuh uh!", flags: MessageFlags.Ephemeral });
-            return;
-        }
-
-        if (action === 'approve') {
-            await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-            try {
-                const { content, hash: contentHash } = await getWebsite(url);
-
-                const doc = await Watcher.create({
-                    userId,
-                    guildId: null,
-                    url,
-                    contentHash,
-                    intervalHours
-                });
-
-                startWatcher(interaction.client, doc, content);
-
-                await interaction.editReply(`Approved and started watching **${url}** for <@${userId}>.`);
-                const user = await interaction.client.users.fetch(userId);
-                await user.send(`Boss says he approved your watch request for ${url}, my friend.`);
-            } catch (err) {
-                console.error('Approval failed:', err);
-                await interaction.editReply(`Error starting watcher: ${err.message}`);
-            }
-        }
-
-        if (action === 'deny') {
-            await interaction.reply({ content: `Denied watcher request for **${url}**.`, flags: MessageFlags.Ephemeral });
-            const user = await interaction.client.users.fetch(userId);
-            await user.send(`Boss says your request to watch ${url} is a no-go.`);
-        }
-
-        interaction.client.pendingApprovals.delete(requestId);
-        return;
     }
 });
+
+async function handleApprovalButton(interaction) {
+    const [action, requestId] = interaction.customId.split('_');
+    const request = interaction.client.pendingApprovals.get(requestId);
+
+    if (!request) {
+        await interaction.reply({ content: 'Ali is having trouble finding your request.', flags: MessageFlags.Ephemeral });
+        return;
+    }
+    const { userId, url, intervalHours } = request;
+
+    if (interaction.user.id !== config.ownerId) {
+        await interaction.reply({ content: "nuh uh!", flags: MessageFlags.Ephemeral });
+        return;
+    }
+
+    if (action === 'approve') {
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        try {
+            const { content, hash: contentHash } = await getWebsite(url);
+
+            const doc = await Watcher.create({
+                userId,
+                guildId: null,
+                url,
+                contentHash,
+                intervalHours
+            });
+
+            startWatcher(interaction.client, doc, content);
+
+            await interaction.editReply(`Approved and started watching **${url}** for <@${userId}>.`);
+        } catch (err) {
+            console.error('Approval failed:', err);
+            await interaction.editReply(`Error starting watcher: ${err.message}`);
+            return;
+        }
+        await notifyUser(interaction.client, userId, `Boss says he approved your watch request for ${url}, my friend.`);
+    }
+
+    if (action === 'deny') {
+        await interaction.reply({ content: `Denied watcher request for **${url}**.`, flags: MessageFlags.Ephemeral });
+        await notifyUser(interaction.client, userId, `Boss says your request to watch ${url} is a no-go.`);
+    }
+
+    interaction.client.pendingApprovals.delete(requestId);
+}
+
+// DMs fail when the user has them closed; that shouldn't take the bot down
+async function notifyUser(client, userId, message) {
+    try {
+        const user = await client.users.fetch(userId);
+        await user.send(message);
+    } catch (err) {
+        console.error(`Could not DM user ${userId}:`, err.message);
+    }
+}
+
+client.on(Events.Error, error => console.error('Discord client error:', error));
+process.on('unhandledRejection', error => console.error('Unhandled promise rejection:', error));
+
 client.login(config.token);
