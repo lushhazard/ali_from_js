@@ -12,5 +12,6 @@ const walletSchema = new Schema({
 });
 
 walletSchema.index({ guildId: 1, userId: 1 }, { unique: true });
+walletSchema.index({ guildId: 1, balance: -1 }); // richest purses first, for charts and leaderboards
 
 module.exports = model('Wallet', walletSchema);
