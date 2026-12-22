@@ -3,7 +3,9 @@ const {
     ActionRowBuilder, ButtonBuilder, ButtonStyle,
 } = require('discord.js');
 const reminders = require('../../lib/reminders');
-const { parseWhen, isValidZone, formatDuration } = require('../../lib/reminderTime');
+const {
+    parseWhen, isValidZone, formatDuration, normaliseTimeZone, parseOffset, formatOffset, allTimeZones, wallClock,
+} = require('../../lib/reminderTime');
 const { wake } = require('../../lib/reminderScheduler');
 const UserPrefs = require('../../models/userPrefsSchema');
 
@@ -39,6 +41,11 @@ const messageOption = option =>
         .setDescription('What Ali should remind you about')
         .setMaxLength(MAX_MESSAGE)
         .setRequired(true);
+const timezoneOption = option =>
+    option.setName('timezone')
+        .setDescription('Timezone for clock times, just this once (default: yours from /remind timezone, else UTC)')
+        .setMaxLength(100)
+        .setAutocomplete(true);
 
 module.exports = {
     data: new SlashCommandBuilder()
@@ -52,7 +59,8 @@ module.exports = {
                 .addStringOption(messageOption)
                 .addBooleanOption(option =>
                     option.setName('private')
-                        .setDescription('Deliver it by DM, and keep the confirmation to yourself')))
+                        .setDescription('Deliver it by DM, and keep the confirmation to yourself'))
+                .addStringOption(timezoneOption))
         .addSubcommand(subcommand =>
             subcommand
                 .setName('group')
@@ -63,7 +71,8 @@ module.exports = {
                     option.setName('who')
                         .setDescription('Mention the people (and at most one role) to remind. You are included.')
                         .setMaxLength(1000)
-                        .setRequired(true)))
+                        .setRequired(true))
+                .addStringOption(timezoneOption))
         .addSubcommand(subcommand =>
             subcommand
                 .setName('list')
@@ -77,11 +86,21 @@ module.exports = {
                         .setDescription('Which one')
                         .setAutocomplete(true)
                         .setRequired(true)))
+        .addSubcommand(subcommand =>
+            subcommand
+                .setName('timezone')
+                .setDescription('See or set the timezone Ali reads your clock times in')
+                .addStringOption(option =>
+                    option.setName('zone')
+                        .setDescription('e.g. Europe/London, America/New_York, UTC+2. UTC resets it.')
+                        .setMaxLength(100)
+                        .setAutocomplete(true)))
         .setContexts(InteractionContextType.Guild, InteractionContextType.BotDM),
     handleButton,
     async autocomplete(interaction) {
         const focused = interaction.options.getFocused(true);
         if (focused.name === 'reminder') return autocompleteReminders(interaction, focused.value);
+        if (focused.name === 'zone' || focused.name === 'timezone') return autocompleteZones(interaction, focused.value);
         return interaction.respond([]);
     },
     async execute(interaction) {
@@ -91,6 +110,7 @@ module.exports = {
             if (subcommand === 'group') return await remindGroup(interaction);
             if (subcommand === 'list') return await list(interaction);
             if (subcommand === 'cancel') return await cancel(interaction);
+            if (subcommand === 'timezone') return await timezone(interaction);
         } catch (error) {
             console.error(error);
             const content = '-# error:\nAli dropped her notebook... try again in a moment, my friend.';
@@ -176,8 +196,15 @@ async function confirm(interaction, reminder, { content, components = [], epheme
 
 // ---- shared checks ----
 
+const unknownZone = text => `Ali has never heard of a place called "${shortText(text, 60)}". Try something like Europe/London or UTC+2.`;
+
 // the zone for this reminder: the option, else the saved one, else UTC
 async function resolveZone(interaction) {
+    const option = interaction.options.getString('timezone');
+    if (option) {
+        const normalised = normaliseTimeZone(option);
+        return normalised ? { zone: normalised.zone } : { error: unknownZone(option) };
+    }
     const prefs = await UserPrefs.findOne({ userId: interaction.user.id }).lean();
     if (!prefs?.timezone) return { zone: 'UTC' };
     if (!isValidZone(prefs.timezone)) {
@@ -507,4 +534,47 @@ async function handleButton(interaction) {
     if (!cancelled) return ephemeral(interaction, goneText(await reminders.findReminder(id)));
     await ephemeral(interaction, `Torn out of the notebook: **${shortText(reminder.message, 200)}**.`);
     return dropButtons(interaction);
+}
+
+// ---- /remind timezone ----
+
+const clockIn = zone => {
+    const { hour, minute } = wallClock(Date.now(), zone);
+    return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+};
+
+async function timezone(interaction) {
+    const userId = interaction.user.id;
+    const input = interaction.options.getString('zone');
+
+    if (!input) {
+        const prefs = await UserPrefs.findOne({ userId }).lean();
+        const saved = prefs?.timezone ?? null;
+        if (saved && !isValidZone(saved)) {
+            return ephemeral(interaction, `Ali had you down for **${saved}**, but that place has vanished from the maps. Clock times are read as UTC until you set a new one.`);
+        }
+        const zone = saved ?? 'UTC';
+        let content = `Ali has you down for **${zone}** (it's ${clockIn(zone)} there now).`;
+        if (!saved) content += '\n-# Set yours with `/remind timezone zone:Europe/London` (or wherever your stall is).';
+        return ephemeral(interaction, content);
+    }
+
+    const normalised = normaliseTimeZone(input);
+    if (!normalised) return refuse(interaction, unknownZone(input));
+    const { zone } = normalised;
+    await UserPrefs.updateOne({ userId }, { $set: { timezone: zone === 'UTC' ? null : zone } }, { upsert: true });
+    return ephemeral(interaction, `Noted: you live by **${zone}** now (it's ${clockIn(zone)} there).`);
+}
+
+async function autocompleteZones(interaction, typed) {
+    const text = String(typed ?? '').trim();
+    const choices = [];
+    const offset = text ? parseOffset(text) : null;
+    if (offset !== null && Math.abs(offset) <= 14 * 60) choices.push(offset === 0 ? 'UTC' : formatOffset(offset));
+    const needle = text.toLowerCase().replace(/\s+/g, '_');
+    for (const zone of allTimeZones()) {
+        if (choices.length >= 25) break;
+        if (zone.toLowerCase().includes(needle) && !choices.includes(zone)) choices.push(zone);
+    }
+    await interaction.respond(choices.slice(0, 25).map(zone => ({ name: zone, value: zone })));
 }
