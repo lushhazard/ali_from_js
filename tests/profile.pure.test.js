@@ -1,7 +1,7 @@
 // /profile helpers and embed layout, no database
 const { describe, test } = require('node:test');
 const assert = require('node:assert/strict');
-const { roundStatus, summarizeBets, summarizeGames, isEmptyProfile } = require('../lib/profile');
+const { roundStatus, summarizeBets, summarizeGames, isEmptyProfile, isNotableRecord } = require('../lib/profile');
 const e = require('../lib/profileEmbed');
 
 const NO_BETS = { rounds: 0, won: 0, lost: 0, refunded: 0, open: 0, staked: 0, bestPayout: 0 };
@@ -101,6 +101,17 @@ describe('profile: summarizeGames', () => {
 
     test('no rows: zeros', () => {
         assert.deepEqual(summarizeGames([]), NO_GAMES);
+    });
+});
+
+describe('profile: isNotableRecord', () => {
+    test('only records past the warm-up, and streaks of at least 2', () => {
+        assert.equal(isNotableRecord({ type: 'longest', value: 3600, sampleSize: 5 }), true);
+        assert.equal(isNotableRecord({ type: 'longest', value: 3600, sampleSize: 4 }), false);
+        assert.equal(isNotableRecord({ type: 'longest', value: 3600 }), false);
+        assert.equal(isNotableRecord({ type: 'winStreak', value: 1, sampleSize: 20 }), false);
+        assert.equal(isNotableRecord({ type: 'winStreak', value: 2, sampleSize: 20 }), true);
+        assert.equal(isNotableRecord(null), false);
     });
 });
 

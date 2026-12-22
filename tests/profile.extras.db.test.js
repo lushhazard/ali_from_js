@@ -31,11 +31,15 @@ describe('profile: sibling sections', { skip: dbSkip }, () => {
     before(async () => {
         await connectTestDb('profile_extras');
 
-        await logGame(G1, 'catan', 30, [U], ['v'], new Date('2026-12-01T20:00:00Z'));
+        // catan: six games, past the records' warm-up. root: played once, still warming up.
+        await logGame(G1, 'catan', 30, ['v'], [U], new Date('2026-12-01T20:00:00Z'));
         await logGame(G1, 'catan', 45, [U], ['v'], new Date('2026-12-02T20:00:00Z'));
         await logGame(G1, 'catan', 20, [U], ['v'], new Date('2026-12-03T20:00:00Z'));
-        await logGame(G1, 'root', 90, ['v'], [U], new Date('2026-12-04T20:00:00Z'));
-        await logGame(G2, 'catan', 600, [U], ['v'], new Date('2026-12-05T20:00:00Z')); // another server
+        await logGame(G1, 'catan', 25, [U], ['v'], new Date('2026-12-04T20:00:00Z'));
+        await logGame(G1, 'catan', 35, ['v'], [U], new Date('2026-12-05T20:00:00Z'));
+        await logGame(G1, 'catan', 40, [U], ['v'], new Date('2026-12-06T20:00:00Z'));
+        await logGame(G1, 'root', 90, ['v'], [U], new Date('2026-12-07T20:00:00Z'));
+        await logGame(G2, 'catan', 600, [U], ['v'], new Date('2026-12-08T20:00:00Z')); // another server
 
         await credit(G1, U, 100, 'award', 'game1'); // 50 welcome + 100
         await debit(G1, U, 30, 'bet_place', 'round1');
@@ -51,8 +55,8 @@ describe('profile: sibling sections', { skip: dbSkip }, () => {
         const { extras, failed } = await getProfile(G1, U);
         assert.deepEqual(failed, []);
         assert.deepEqual(extras, {
-            totalSeconds: (30 + 45 + 20 + 90) * 60,
-            lastPlayedAt: new Date('2026-12-04T20:00:00Z'),
+            totalSeconds: (30 + 45 + 20 + 25 + 35 + 40 + 90) * 60,
+            lastPlayedAt: new Date('2026-12-07T20:00:00Z'),
             lastGameName: 'root',
         });
     });
@@ -68,9 +72,16 @@ describe('profile: sibling sections', { skip: dbSkip }, () => {
         assert.deepEqual(records.find(record => record.label === 'Longest winning streak'), {
             emoji: '🔥', label: 'Longest winning streak', value: '3 wins', gameName: 'catan',
         });
-        // the streak is U's alone
+        // the streak is U's alone, and v's best streak of 1 isn't worth a line
         const other = await getProfile(G1, 'v');
-        assert.equal(other.records.some(record => record.label === 'Longest winning streak' && record.gameName === 'catan'), false);
+        assert.equal(other.records.some(record => record.label === 'Longest winning streak'), false);
+    });
+
+    test('a game played once gives no records line, a game past the warm-up does', async () => {
+        const { records } = await getProfile(G1, U);
+        assert.ok(records.some(record => record.gameName === 'catan' && record.label === 'Longest game'));
+        // root's own records are still warming up; only the server-wide longest game (set at root) counts
+        assert.deepEqual(records.filter(record => record.gameName === 'root').map(record => record.label), ['Longest game in the bazaar']);
     });
 
     test('milestones: Ali\'s ladder, with how far along the next one the purse is', async () => {
