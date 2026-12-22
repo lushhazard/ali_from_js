@@ -118,8 +118,10 @@ describe('/profile: execute', () => {
     test('a graph that throws only costs the image', async t => {
         t.mock.method(profiles, 'getProfile', async () => stubProfile());
         t.mock.method(console, 'error', () => {});
+        // one mock, switched per pass: mocking the same method twice restores the wrong one afterwards
+        const chartMock = t.mock.method(profiles, 'renderProfileChart');
         for (const chart of [async () => { throw new Error('canvas'); }, () => { throw new Error('sync'); }]) {
-            t.mock.method(profiles, 'renderProfileChart', chart);
+            chartMock.mock.mockImplementation(chart);
             const { interaction, calls } = fakeInteraction();
             await command.execute(interaction);
             assert.equal(calls.editReply.length, 1);
