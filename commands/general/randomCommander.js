@@ -46,18 +46,14 @@ module.exports = {
 
             // fetch the commanders and create le collage
             for (let x = 0; x < amount; x++) {
-                // wait for half a second to avoid hitting rate limits
-                await new Promise(resolve => setTimeout(resolve, 500));
-
-                const response = await axios.get(finalUrl);
+                const response = await scryfallGet(finalUrl);
                 const data = response.data;
 
-                if (!data || !data.image_uris) {
+                // double-faced cards keep their images on card_faces, not on the card itself
+                const cardImgUrl = cardImageUrl(data);
+                if (!cardImgUrl) {
                     return interaction.editReply("There was an error fetching the commander.");
                 }
-
-                let cardImgUrl = data.layout === 'modal_dfc' || data.layout === 'transform' ?
-                    data.card_faces[0].image_uris.normal : data.image_uris.normal;
 
                 // load the card image
                 const cardImage = await loadImage(cardImgUrl);
@@ -65,34 +61,26 @@ module.exports = {
 
                 // additional logic for partner and background images
                 if (data.keywords.some(keyword => keyword.toLowerCase().includes('partner with'))) {
-                    const partnerQuery = encodeURIComponent(data.oracle_text.match(/Partner with (.*?)(?=\s|$)/)[1]);
-		    console.log(`partner with: ${partnerQuery}`)
-                    const partnerResponse = await axios.get(`https://api.scryfall.com/cards/search?q=${partnerQuery}`);
-                    const partnerImgUrl = partnerResponse.data.data[0].image_uris.normal;
-                    const partnerImage = await loadImage(partnerImgUrl);
+                    const partnerName = partnerWithName(data);
+                    console.log(`partner with: ${partnerName}`);
+                    const partnerResponse = await scryfallGet('https://api.scryfall.com/cards/named', { params: { exact: partnerName } });
+                    const partnerImage = await loadImage(cardImageUrl(partnerResponse.data));
                     ctx.drawImage(partnerImage, cardw * x + smallwOffset, smallhOffset, smallw, smallh);
                 }
-		else if (data.keywords.some(keyword => keyword.toLowerCase().includes('partner'))) {
-		    let partnerResponse
-                    while (true) {
-		        partnerResponse = await axios.get('https://api.scryfall.com/cards/random?q=o%3Apartner');
-		        if (!(partnerResponse.data.keywords.some(keyword => keyword.toLowerCase().includes('partner with')))) {
-			    break
-			}
-		    }
-                    const partnerImgUrl = partnerResponse.data.data[0].image_uris.normal;
-                    const partnerImage = await loadImage(partnerImgUrl);
+                else if (data.keywords.some(keyword => keyword.toLowerCase().includes('partner'))) {
+                    const partner = await randomPartnerFor(data);
+                    const partnerImage = await loadImage(cardImageUrl(partner));
                     ctx.drawImage(partnerImage, cardw * x + smallwOffset, smallhOffset, smallw, smallh);
                 }
                 if (data.keywords.some(keyword => keyword.toLowerCase().includes('choose a background'))) {
-                    const backgroundResponse = await axios.get('https://api.scryfall.com/cards/random?q=t%3Abackground');
-                    const backgroundImgUrl = backgroundResponse.data.image_uris.normal;
+                    const backgroundResponse = await scryfallGet('https://api.scryfall.com/cards/random?q=t%3Abackground');
+                    const backgroundImgUrl = cardImageUrl(backgroundResponse.data);
                     const backgroundImage = await loadImage(backgroundImgUrl);
                     ctx.drawImage(backgroundImage, cardw * x + smallwOffset, smallhOffset, smallw, smallh);
                 }
                 if (data.keywords.some(keyword => keyword.toLowerCase().includes('friends forever'))) {
-                    const ffResponse = await axios.get('https://api.scryfall.com/cards/random?q=o%3A%22friends+forever%22');
-                    const ffImgUrl = ffResponse.data.image_uris.normal;
+                    const ffResponse = await scryfallGet('https://api.scryfall.com/cards/random?q=o%3A%22friends+forever%22');
+                    const ffImgUrl = cardImageUrl(ffResponse.data);
                     const ffImage = await loadImage(ffImgUrl);
                     ctx.drawImage(ffImage, cardw * x + smallwOffset, smallhOffset, smallw, smallh);
                 }
@@ -115,3 +103,42 @@ module.exports = {
         }
     }
 };
+
+// front-face image for single- and double-faced cards (modal_dfc, transform, ...)
+function cardImageUrl(card) {
+    return card?.image_uris?.normal ?? card?.card_faces?.[0]?.image_uris?.normal;
+}
+
+// "Partner with Pir, Imaginative Rascal (When this creature...)" -> "Pir, Imaginative Rascal"
+function partnerWithName(card) {
+    const oracleText = card.oracle_text ?? (card.card_faces ?? []).map(face => face.oracle_text ?? '').join('\n');
+    const match = oracleText.match(/Partner with ([^(\n]+)/);
+    if (!match) throw new Error(`No "Partner with" name found on ${card.name}`);
+    return match[1].trim();
+}
+
+// a random generic-Partner commander that isn't the commander itself
+async function randomPartnerFor(card) {
+    const query = 'is:commander keyword:partner -keyword:"partner with"';
+    for (let attempt = 0; attempt < 3; attempt++) {
+        const response = await scryfallGet('https://api.scryfall.com/cards/random', { params: { q: query } });
+        if (response.data.name !== card.name) return response.data;
+    }
+    throw new Error(`Could not find a partner for ${card.name}`);
+}
+
+// Scryfall allows about 2 searches a second and requires User-Agent and Accept headers.
+// Every request waits its turn in one queue, so concurrent commands share the limit.
+const SCRYFALL_DELAY_MS = 500;
+let scryfallQueue = Promise.resolve();
+function scryfallGet(url, config = {}) {
+    const request = scryfallQueue.then(async () => {
+        await new Promise(resolve => setTimeout(resolve, SCRYFALL_DELAY_MS));
+        return axios.get(url, {
+            ...config,
+            headers: { 'User-Agent': 'alifromjs/1.0', 'Accept': 'application/json' },
+        });
+    });
+    scryfallQueue = request.catch(() => {});
+    return request;
+}
