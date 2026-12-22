@@ -46,10 +46,7 @@ module.exports = {
 
             // fetch the commanders and create le collage
             for (let x = 0; x < amount; x++) {
-                // wait for half a second to avoid hitting rate limits
-                await new Promise(resolve => setTimeout(resolve, 500));
-
-                const response = await axios.get(finalUrl);
+                const response = await scryfallGet(finalUrl);
                 const data = response.data;
 
                 // double-faced cards keep their images on card_faces, not on the card itself
@@ -66,7 +63,7 @@ module.exports = {
                 if (data.keywords.some(keyword => keyword.toLowerCase().includes('partner with'))) {
                     const partnerName = partnerWithName(data);
                     console.log(`partner with: ${partnerName}`);
-                    const partnerResponse = await axios.get('https://api.scryfall.com/cards/named', { params: { exact: partnerName } });
+                    const partnerResponse = await scryfallGet('https://api.scryfall.com/cards/named', { params: { exact: partnerName } });
                     const partnerImage = await loadImage(cardImageUrl(partnerResponse.data));
                     ctx.drawImage(partnerImage, cardw * x + smallwOffset, smallhOffset, smallw, smallh);
                 }
@@ -76,13 +73,13 @@ module.exports = {
                     ctx.drawImage(partnerImage, cardw * x + smallwOffset, smallhOffset, smallw, smallh);
                 }
                 if (data.keywords.some(keyword => keyword.toLowerCase().includes('choose a background'))) {
-                    const backgroundResponse = await axios.get('https://api.scryfall.com/cards/random?q=t%3Abackground');
+                    const backgroundResponse = await scryfallGet('https://api.scryfall.com/cards/random?q=t%3Abackground');
                     const backgroundImgUrl = cardImageUrl(backgroundResponse.data);
                     const backgroundImage = await loadImage(backgroundImgUrl);
                     ctx.drawImage(backgroundImage, cardw * x + smallwOffset, smallhOffset, smallw, smallh);
                 }
                 if (data.keywords.some(keyword => keyword.toLowerCase().includes('friends forever'))) {
-                    const ffResponse = await axios.get('https://api.scryfall.com/cards/random?q=o%3A%22friends+forever%22');
+                    const ffResponse = await scryfallGet('https://api.scryfall.com/cards/random?q=o%3A%22friends+forever%22');
                     const ffImgUrl = cardImageUrl(ffResponse.data);
                     const ffImage = await loadImage(ffImgUrl);
                     ctx.drawImage(ffImage, cardw * x + smallwOffset, smallhOffset, smallw, smallh);
@@ -124,8 +121,24 @@ function partnerWithName(card) {
 async function randomPartnerFor(card) {
     const query = 'is:commander keyword:partner -keyword:"partner with"';
     for (let attempt = 0; attempt < 3; attempt++) {
-        const response = await axios.get('https://api.scryfall.com/cards/random', { params: { q: query } });
+        const response = await scryfallGet('https://api.scryfall.com/cards/random', { params: { q: query } });
         if (response.data.name !== card.name) return response.data;
     }
     throw new Error(`Could not find a partner for ${card.name}`);
+}
+
+// Scryfall allows about 2 searches a second and requires User-Agent and Accept headers.
+// Every request waits its turn in one queue, so concurrent commands share the limit.
+const SCRYFALL_DELAY_MS = 500;
+let scryfallQueue = Promise.resolve();
+function scryfallGet(url, config = {}) {
+    const request = scryfallQueue.then(async () => {
+        await new Promise(resolve => setTimeout(resolve, SCRYFALL_DELAY_MS));
+        return axios.get(url, {
+            ...config,
+            headers: { 'User-Agent': 'alifromjs/1.0', 'Accept': 'application/json' },
+        });
+    });
+    scryfallQueue = request.catch(() => {});
+    return request;
 }
