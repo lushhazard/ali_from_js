@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, PermissionFlagsBits, InteractionContextType, MessageFlags, escapeMarkdown } = require('discord.js');
+const { SlashCommandBuilder, PermissionFlagsBits, InteractionContextType, MessageFlags, ChannelType, escapeMarkdown } = require('discord.js');
 const GameDetails = require('../../models/gameDetailsSchema');
 const respondWithGames = require('../../lib/gameAutocomplete');
 const { MAX_RANGE, getRange, describeRange, formatRange, formatSmooches, refundRound } = require('../../lib/smooches');
@@ -166,7 +166,27 @@ function milestoneGroup(group) {
         .addSubcommand(subcommand =>
             subcommand
                 .setName('list')
-                .setDescription("See this server's milestones and their messages"));
+                .setDescription("See this server's milestones and their messages"))
+        .addSubcommand(subcommand =>
+            subcommand
+                .setName('channel')
+                .setDescription('Where Ali announces milestones (leave empty for wherever they happen)')
+                .addChannelOption(option =>
+                    option.setName('channel')
+                        .setDescription('The announcement channel')
+                        .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)))
+        .addSubcommand(subcommand =>
+            subcommand
+                .setName('enable')
+                .setDescription('Turn milestone celebrations on or off')
+                .addBooleanOption(option =>
+                    option.setName('enabled')
+                        .setDescription('Celebrate milestones?')
+                        .setRequired(true)))
+        .addSubcommand(subcommand =>
+            subcommand
+                .setName('reset')
+                .setDescription("Go back to Ali's own ladder (who reached what is remembered)"));
 }
 
 // '500 S · Silk Trader' → 500, matched on the amount or the label
@@ -267,5 +287,35 @@ async function runMilestone(interaction, subcommand) {
         for (const content of rest) {
             await interaction.followUp({ content, flags: MessageFlags.Ephemeral, allowedMentions: noPings });
         }
+        return;
+    }
+
+    if (subcommand === 'channel') {
+        const chosen = interaction.options.getChannel('channel');
+        if (!chosen) {
+            await milestones.setMilestoneChannel(guildId, null);
+            return interaction.reply(`I'll celebrate milestones wherever the Smooches land, my friend.`);
+        }
+        const channel = interaction.guild.channels.cache.get(chosen.id) ?? await interaction.guild.channels.fetch(chosen.id);
+        const canSpeak = channel?.permissionsFor(interaction.client.user)
+            ?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages]);
+        if (!canSpeak) {
+            return refuse(interaction, `I can't speak in that channel, my friend. Give me a channel where I'm allowed to talk.`);
+        }
+        await milestones.setMilestoneChannel(guildId, channel.id);
+        return interaction.reply(`From now on I'll shout milestones in ${channel}.`);
+    }
+
+    if (subcommand === 'enable') {
+        const enabled = interaction.options.getBoolean('enabled');
+        await milestones.setMilestonesEnabled(guildId, enabled);
+        return interaction.reply(enabled
+            ? `The fanfare is back, my friend!`
+            : `Very well, no more milestone fanfare in this bazaar. Ali will celebrate quietly, in his heart.`);
+    }
+
+    if (subcommand === 'reset') {
+        await milestones.resetMilestones(guildId);
+        return interaction.reply(`Back to Ali's own ladder of milestones, my friend.`);
     }
 }
