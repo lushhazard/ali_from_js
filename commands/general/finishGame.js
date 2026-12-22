@@ -58,8 +58,9 @@ module.exports = {
                 content: 'Please remember to provide the game duration my friend. (in minutes)',
             });
         }
-        // no more bets once the results are being written down
-        const roundId = gameDetails.roundId;
+        // no more bets once the results are being written down. A round on a game that isn't running
+        // is a leftover from a failed settlement: /startgame or /smoochadmin refundbets hands those back.
+        const roundId = gameDetails.currentlyActive ? gameDetails.roundId : null;
         if (roundId) {
             try {
                 await closeBetting(guildId, gameName, roundId);
