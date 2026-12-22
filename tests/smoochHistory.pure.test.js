@@ -169,6 +169,17 @@ describe('orderRows', () => {
         assert.deepEqual(h.orderRows(rows, 50).map(r => r.balanceAfter), [51, 52, 53]);
     });
 
+    test('two rows applied to the same balance: the one the chain goes on from comes first', () => {
+        // applied +50 (100 to 150), -50 (150 to 100), +20 (100 to 120); stored +20, +50, -50
+        const rows = burst([[0, 20, 120], [0, 50, 150], [1, -50, 100]]);
+        assert.deepEqual(h.orderRows(rows, 100).map(r => r.delta), [50, -50, 20]);
+        // the same burst after a row that brought the purse to 100
+        const purse = [...burst([[-60000, 100, 100]]), ...rows];
+        assert.deepEqual(h.fillBalances(purse), { filled: [], gaps: [], end: 120 });
+        assert.deepEqual(h.buildSeries(100, rows, daysAgo(1), new Date(NOW.getTime() + 1000)).map(p => p.balance),
+            [100, 150, 100, 120, 120]);
+    });
+
     test('leaves rows in order when they already chain', () => {
         const rows = burst([[0, 50, 50], [5, -10, 40], [9, 30, 70]]);
         assert.deepEqual(h.orderRows(rows, 0).map(r => r._id), ['r0', 'r1', 'r2']);
