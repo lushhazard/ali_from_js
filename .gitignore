@@ -4,3 +4,4 @@ config.json
 db/
 scoreboards/
 tmp/
+tests/config.local.json
