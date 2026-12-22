@@ -11,6 +11,7 @@ const smoochLedgerSchema = new Schema({
         enum: ['welcome', 'award', 'bet_place', 'bet_payout', 'bet_refund', 'admin'],
     },
     ref: { type: String, default: null }, // game log or bet id, when there is one
+    balanceAfter: { type: Number, default: null }, // wallet balance right after this change; null on rows from before smooch graphs
     timestamp: { type: Date, default: Date.now },
 });
 
