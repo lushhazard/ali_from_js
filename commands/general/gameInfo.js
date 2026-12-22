@@ -1,5 +1,6 @@
 const { SlashCommandBuilder } = require('discord.js');
 const GameDetails = require('../../models/gameDetailsSchema');
+const { getRange, describeRange } = require('../../lib/smooches');
 
 module.exports = {
     data: new SlashCommandBuilder()
@@ -33,10 +34,18 @@ module.exports = {
         }
         const pins = gameDetails.savedInfo;
         const pinText = pins.map((pin, index) => `${index + 1}. ${pin}`).join('\n');
+        let purse = '';
+        try {
+            const range = await getRange(guildId, gameName, gameDetails);
+            purse = `\n-# Purse: ${describeRange(range)}`;
+        } catch (error) {
+            // the info is still worth showing without the purse
+            console.error(`Could not work out the smooch range for ${gameName}:`, error);
+        }
         return interaction.reply({
             content:
                 `Here is all the info i have on \`${gameName}\`:
--# Description: ${gameDetails.description}
+-# Description: ${gameDetails.description}${purse}
 ${pinText}`,
         });
     }
