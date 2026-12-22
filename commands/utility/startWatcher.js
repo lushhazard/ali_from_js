@@ -104,7 +104,7 @@ function startWatcher(client, doc, initialContent) {
     if (activeWatchers.has(key)) return;
 
     let lastContent = initialContent;
-    const intervalMs = doc.intervalHours * 60 * 60 * 1000;
+    const intervalMs = clampIntervalHours(doc) * 60 * 60 * 1000;
 
     const handle = setInterval(async () => {
         try {
@@ -168,6 +168,20 @@ function startWatcher(client, doc, initialContent) {
     }, intervalMs);
 
     activeWatchers.set(key, handle);
+}
+
+// watchers saved before the 1-596 hour limit may still hold an out-of-range interval
+function clampIntervalHours(doc) {
+    const hours = Number(doc.intervalHours);
+    if (!Number.isFinite(hours)) {
+        console.warn(`Watcher ${doc.url} for ${doc.userId} has no valid interval, using ${WATCH_INTERVAL_DEFAULT}h.`);
+        return WATCH_INTERVAL_DEFAULT;
+    }
+    const clamped = Math.min(Math.max(hours, WATCH_INTERVAL_MIN), WATCH_INTERVAL_MAX);
+    if (clamped !== hours) {
+        console.warn(`Watcher ${doc.url} for ${doc.userId} has interval ${hours}h, using ${clamped}h.`);
+    }
+    return clamped;
 }
 
 function simpleHash(str) {
