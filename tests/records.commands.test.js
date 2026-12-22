@@ -257,4 +257,44 @@ describe('record commands', { skip: dbSkip }, () => {
             assert.match(serverEmbed.description, /^🏛️ Longest game in the bazaar: \*\*11h 40m\*\* of `x+/);
         });
     });
+
+    describe('/recordadmin void entry list with a long history', () => {
+        let marathon;
+        let quickest;
+        const recent = [];
+
+        before(async () => {
+            // the two oldest games hold the records, and 30 newer ones push them out of the 25 most recent
+            marathon = await logGame('marathon', 600, ['a'], ['b']); // longest, biggest table, streak
+            quickest = await logGame('marathon', 20, ['b'], ['a']); // quickest
+            for (let i = 0; i < 30; i++) recent.push(await logGame('marathon', 30, i % 2 ? ['b'] : ['a'], i % 2 ? ['a'] : ['b']));
+        });
+
+        test('older record holders are pulled back in, first, and the list stays at 25', async () => {
+            const interaction = fake({ sub: 'void', strings: { game: 'marathon' }, focused: { name: 'entry', value: '' } });
+            await recordAdmin.autocomplete(interaction);
+            const values = interaction.sent[0].choices.map(choice => choice.value);
+            assert.equal(values.length, 25);
+            // holders first, newest first, then the most recent games
+            assert.deepEqual(values.slice(0, 2), [quickest, marathon]);
+            assert.deepEqual(values.slice(2), recent.slice(-23).reverse());
+            assert.ok(interaction.sent[0].choices.slice(0, 2).every(choice => choice.name.startsWith('📜 ')));
+            assert.ok(interaction.sent[0].choices.slice(2).every(choice => !choice.name.startsWith('📜')));
+        });
+
+        test('the typed text filters the list', async () => {
+            const long = fake({ sub: 'void', strings: { game: 'marathon' }, focused: { name: 'entry', value: '10H' } });
+            await recordAdmin.autocomplete(long);
+            assert.deepEqual(long.sent[0].choices.map(choice => choice.value), [marathon]);
+            assert.match(long.sent[0].choices[0].name, /^📜 .* · 10h · 2 players · won by a$/);
+
+            const none = fake({ sub: 'void', strings: { game: 'marathon' }, focused: { name: 'entry', value: 'won by nobody at all' } });
+            await recordAdmin.autocomplete(none);
+            assert.deepEqual(none.sent[0].choices, []);
+
+            const noGame = fake({ sub: 'void', focused: { name: 'entry', value: '' } });
+            await recordAdmin.autocomplete(noGame);
+            assert.deepEqual(noGame.sent[0].choices, []);
+        });
+    });
 });
