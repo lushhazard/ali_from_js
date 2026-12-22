@@ -169,6 +169,53 @@ describe('milestones', { skip: dbSkip }, () => {
             assert.equal((await records({ announcedAt: null })).length, 0);
         });
 
+        test('a batch that can only be partly claimed is handed back whole', async t => {
+            t.mock.method(console, 'error', () => {});
+            await s.getWallet(G, 'pb');
+            await s.credit(G, 'pb', 550, 'award');
+            const original = MilestoneReached.findOneAndUpdate;
+            let calls = 0;
+            t.mock.method(MilestoneReached, 'findOneAndUpdate', function (...args) {
+                calls++;
+                if (calls === 2) return { lean: () => Promise.reject(new Error('boom')) };
+                return original.apply(this, args);
+            });
+            const source = fakeSource();
+            await m.flushMilestones(source);
+            MilestoneReached.findOneAndUpdate.mock.restore();
+            assert.equal(source.channel.sent.length, 0);
+            assert.equal((await records({ announcedAt: null })).length, 3);
+
+            const again = fakeSource();
+            await m.flushMilestones(again);
+            assert.equal(again.channel.sent.length, 1);
+            assert.match(again.channel.sent[0].content, /also passed 100 S and 250 S/);
+        });
+
+        test('a batch whose lead another flush took is left to that flush', async () => {
+            await s.getWallet(G, 'lead');
+            await s.credit(G, 'lead', 550, 'award');
+            await MilestoneReached.updateOne({ guildId: G, userId: 'lead', amount: 500 }, { $set: { announcedAt: new Date() } });
+            const source = fakeSource();
+            await m.flushMilestones(source);
+            assert.equal(source.channel.sent.length, 0);
+        });
+
+        test('two flushes at once never split a batch', async () => {
+            for (let round = 0; round < 5; round++) {
+                await MilestoneReached.deleteMany({});
+                await Wallet.deleteMany({});
+                await s.getWallet(G, 'split');
+                await s.credit(G, 'split', 550, 'award');
+                const one = fakeSource();
+                const two = fakeSource();
+                await Promise.all([m.flushMilestones(one), m.flushMilestones(two)]);
+                const sent = [...one.channel.sent, ...two.channel.sent];
+                assert.equal(sent.length, 1, `round ${round}`);
+                assert.match(sent[0].content, /also passed 100 S and 250 S/);
+            }
+        });
+
         test('the welcome purse can cross a milestone', async () => {
             await m.addMilestone(G, { amount: 50 });
             await s.getWallet(G, 'new');
