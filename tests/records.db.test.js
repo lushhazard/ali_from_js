@@ -135,6 +135,7 @@ describe('records: database', { skip: dbSkip }, () => {
                 ['catan', 'Longest game', '🕰️', 5400, '1h 30m', 'game'],
             );
             assert.ok(longest.at instanceof Date);
+            assert.ok(Number.isInteger(longest.sampleSize) && longest.sampleSize > 0);
             assert.ok(!held.some(entry => entry.type === 'busiestDay'));
             assert.deepEqual(await r.getRecordsHeldBy(G, 'nobody'), []);
             // x holds the epic's records, including the server's longest game
