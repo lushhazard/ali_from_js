@@ -1,7 +1,8 @@
 const { MessageFlags, SlashCommandBuilder, AttachmentBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
-const axios = require('axios');
 const { diffLines } = require('diff');
 const Watcher = require('../../models/watcherSchema.js');
+const PendingApproval = require('../../models/pendingApprovalSchema.js');
+const { fetchPublicText, urlProblem } = require('../../lib/safeFetch.js');
 const config = require('../../config.json');
 const crypto = require('node:crypto');
 
@@ -39,6 +40,12 @@ module.exports = {
         const requestId = crypto.randomUUID();
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
+        const problem = urlProblem(url);
+        if (problem) {
+            await interaction.editReply(`-# error:\nAli won't watch that link, my friend: ${problem}.`);
+            return;
+        }
+
         const existing = await Watcher.findOne({ userId, url });
         if (existing) {
             await interaction.editReply(`I'm already keeping an eye on that link (every ${existing.intervalHours} hours).`);
@@ -48,7 +55,7 @@ module.exports = {
         try {
             const owner = await interaction.client.users.fetch(config.ownerId);
 
-            interaction.client.pendingApprovals.set(requestId, { userId, url, intervalHours });
+            await PendingApproval.create({ requestId, userId, url, intervalHours });
 
             const approvalEmbed = new EmbedBuilder()
                 .setTitle('New Watch Request')
@@ -74,8 +81,10 @@ module.exports = {
             );
 
         } catch (err) {
-            console.error('Failed to watch site:', err.message);
-            await interaction.editReply(`Ali can't tell what that link is.`);
+            // usually the owner has DMs closed; the request can't be approved, so drop it
+            console.error('Failed to send the watch request to the owner:', err.message);
+            await PendingApproval.deleteOne({ requestId }).catch(() => {});
+            await interaction.editReply(`-# error:\nAli couldn't reach the boss about your request, my friend. Try again later.`);
         }
     }
 };
@@ -85,17 +94,12 @@ module.exports = {
 // -----------------------
 
 async function getWebsite(targetUrl) {
-    const response = await axios.get(targetUrl, {
-        timeout: 10000,
-        headers: {
-            'User-Agent': 'Mozilla/5.0 (compatible; alifromjs/1.0)',
-            'Accept': 'text/html,application/xhtml+xml',
-        },
-        decompress: true,
-        // keep JSON (and anything else) as raw text instead of letting axios parse it
-        responseType: 'text',
+    // only public http(s) addresses, also after redirects, and at most a few MB
+    const page = await fetchPublicText(targetUrl, {
+        'User-Agent': 'Mozilla/5.0 (compatible; alifromjs/1.0)',
+        'Accept': 'text/html,application/xhtml+xml',
     });
-    const content = sanitizeHTML(String(response.data));
+    const content = sanitizeHTML(page);
     const hash = simpleHash(content);
     return { content, hash };
 }

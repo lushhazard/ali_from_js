@@ -4,8 +4,8 @@ const { Client, Collection, Events, GatewayIntentBits, MessageFlags } = require(
 const config = require('./config.json');
 const { initWatchers, startWatcher, getWebsite } = require('./commands/utility/startWatcher.js');
 const Watcher = require('./models/watcherSchema.js');
+const PendingApproval = require('./models/pendingApprovalSchema.js');
 const mongoose = require('mongoose');
-const pendingApprovals = new Map();
 
 
 mongoose.connect(config.mongoURI, {
@@ -23,7 +23,6 @@ const client = new Client({
 });
 
 client.commands = new Collection();
-client.pendingApprovals = pendingApprovals;
 
 const foldersPath = path.join(__dirname, 'commands');
 const commandFolders = fs.readdirSync(foldersPath);
@@ -108,18 +107,19 @@ client.on(Events.InteractionCreate, async interaction => {
 
 async function handleApprovalButton(interaction) {
     const [action, requestId] = interaction.customId.split('_');
-    const request = interaction.client.pendingApprovals.get(requestId);
-
-    if (!request) {
-        await interaction.reply({ content: 'Ali is having trouble finding your request.', flags: MessageFlags.Ephemeral });
-        return;
-    }
-    const { userId, url, intervalHours } = request;
 
     if (interaction.user.id !== config.ownerId) {
         await interaction.reply({ content: "nuh uh!", flags: MessageFlags.Ephemeral });
         return;
     }
+
+    // claim the request atomically, so a double-click can't approve it twice
+    const request = await PendingApproval.findOneAndDelete({ requestId });
+    if (!request) {
+        await interaction.reply({ content: 'Ali is having trouble finding that request. It may have been handled already, or expired.', flags: MessageFlags.Ephemeral });
+        return;
+    }
+    const { userId, url, intervalHours } = request;
 
     if (action === 'approve') {
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
@@ -140,18 +140,30 @@ async function handleApprovalButton(interaction) {
             await interaction.editReply(`Approved and started watching **${url}** for <@${userId}>.`);
         } catch (err) {
             console.error('Approval failed:', err);
+            // put the request back so the owner can press Approve again
+            await PendingApproval.create({ requestId, userId, url, intervalHours, createdAt: request.createdAt })
+                .catch(restoreErr => console.error('Could not restore the pending request:', restoreErr));
             await interaction.editReply(`Error starting watcher: ${err.message}`);
             return;
         }
+        await removeButtons(interaction);
         await notifyUser(interaction.client, userId, `Boss says he approved your watch request for ${url}, my friend.`);
     }
 
     if (action === 'deny') {
         await interaction.reply({ content: `Denied watcher request for **${url}**.`, flags: MessageFlags.Ephemeral });
+        await removeButtons(interaction);
         await notifyUser(interaction.client, userId, `Boss says your request to watch ${url} is a no-go.`);
     }
+}
 
-    interaction.client.pendingApprovals.delete(requestId);
+// a handled request's buttons do nothing, so take them off the owner's DM
+async function removeButtons(interaction) {
+    try {
+        await interaction.message.edit({ components: [] });
+    } catch (err) {
+        console.error('Could not remove the approval buttons:', err.message);
+    }
 }
 
 // DMs fail when the user has them closed; that shouldn't take the bot down
