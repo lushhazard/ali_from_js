@@ -175,6 +175,15 @@ async function handleGameFinish(interaction, gameName, gameTimeSeconds, roundId)
 
                 await fillMissingNames([...finalWinners, ...finalLosers], playerNames, interaction.client);
                 const gameLogId = await registerGameResults(finalWinners, finalLosers, interaction, gameName, gameTimeSeconds, playerNames, roundId);
+                if (!gameLogId) {
+                    // nothing else has been recorded yet (scoreboard, timer, awards, bets), so the user can just retry
+                    doneHandled = false;
+                    await collectedInteraction.editReply({
+                        content: `-# error:\nMy notebook slipped and Ali couldn't write the results down. Press **Done** to try again, my friend.`,
+                        components: [row1, row2, row3],
+                    });
+                    return;
+                }
                 await updateScoreboard(finalWinners, finalLosers, interaction, gameName, gameTimeSeconds, playerNames);
                 await stopTimer(interaction.guild.id, gameName);
                 const awardResult = await awardSmooches(interaction.guild.id, gameName, gameLogId, finalWinners, finalLosers, botIds);
