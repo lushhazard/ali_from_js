@@ -48,11 +48,13 @@ module.exports = {
         const providedTime = interaction.options.getNumber('time');
         let gameTimeSeconds = providedTime != null ? Math.round(providedTime * 60) : null;
 
-        if (gameTimeSeconds == null && gameDetails.currentlyActive) {
+        // a running game with no (valid) start time can't be timed: ask for the duration instead
+        if (gameTimeSeconds == null && gameDetails.currentlyActive && gameDetails.gameTime) {
             const gameStartTime = gameDetails.gameTime;
             // convert milliseconds to seconds
             gameTimeSeconds = Math.floor((Date.now() - gameStartTime) / 1000);
         }
+        if (!Number.isFinite(gameTimeSeconds)) gameTimeSeconds = null;
 
         if (gameTimeSeconds == null) {
             return await interaction.reply({
