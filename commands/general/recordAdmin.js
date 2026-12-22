@@ -1,10 +1,14 @@
-const { SlashCommandBuilder, PermissionFlagsBits, InteractionContextType, MessageFlags } = require('discord.js');
+const { SlashCommandBuilder, PermissionFlagsBits, InteractionContextType, MessageFlags, ChannelType } = require('discord.js');
 const {
     RECORD_TYPES, PLACEHOLDERS, MAX_TEMPLATE_LENGTH,
     getRecordsConfig, setRecordsSetting, validateRecordTemplate, renderTemplate, pickTemplate, sampleVars,
 } = require('../../lib/records');
 
 const MAX_MESSAGE_LENGTH = 2000;
+const TIMEZONES = (() => {
+    const zones = Intl.supportedValuesOf('timeZone');
+    return zones.includes('UTC') ? zones : ['UTC', ...zones];
+})();
 
 const recordOption = option =>
     option.setName('record')
@@ -61,6 +65,55 @@ async function handleMessage(interaction, subcommand) {
     return privately(interaction, lines.join('\n'));
 }
 
+// an IANA timezone name as Intl spells it, or null if it isn't one
+function canonicalTimezone(zone) {
+    try {
+        return new Intl.DateTimeFormat('en', { timeZone: zone }).resolvedOptions().timeZone;
+    } catch {
+        return null;
+    }
+}
+
+async function handleSettings(interaction, subcommand) {
+    const guildId = interaction.guild.id;
+
+    if (subcommand === 'announce') {
+        const enabled = interaction.options.getBoolean('enabled');
+        await setRecordsSetting(guildId, 'announce', enabled);
+        return privately(interaction, enabled
+            ? 'Ali will announce every broken record, my friend!'
+            : 'Very well, I\'ll keep the record book to myself.');
+    }
+    if (subcommand === 'channel') {
+        const channel = interaction.options.getChannel('channel');
+        if (!channel) {
+            await setRecordsSetting(guildId, 'channelId', null);
+            return privately(interaction, 'Records will be announced under the finish summary again.');
+        }
+        const me = interaction.guild.members.me ?? await interaction.guild.members.fetchMe();
+        const permissions = channel.permissionsFor?.(me);
+        if (!permissions?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages])) {
+            return privately(interaction, `-# error: I can't write in ${channel}, my friend. Let me in first.`);
+        }
+        await setRecordsSetting(guildId, 'channelId', channel.id);
+        return privately(interaction, `Records will be announced in ${channel} from now on.`);
+    }
+    // timezone
+    const zone = interaction.options.getString('zone').trim();
+    const timezone = canonicalTimezone(zone);
+    if (!timezone) {
+        return privately(interaction, `-# error: \`${zone}\` isn't a timezone I know, my friend. Try something like \`Europe/London\`.`);
+    }
+    await setRecordsSetting(guildId, 'timezone', timezone);
+    return privately(interaction, `My days now start at midnight in ${timezone}.`);
+}
+
+function respondWithTimezones(interaction) {
+    const typed = interaction.options.getFocused().toLowerCase();
+    const choices = TIMEZONES.filter(zone => zone.toLowerCase().includes(typed)).slice(0, 25);
+    return interaction.respond(choices.map(zone => ({ name: zone, value: zone })));
+}
+
 module.exports = {
     data: new SlashCommandBuilder()
         .setName('recordadmin')
@@ -93,13 +146,48 @@ module.exports = {
                     subcommand
                         .setName('list')
                         .setDescription('Every record and its announcement')))
+        .addSubcommand(subcommand =>
+            subcommand
+                .setName('announce')
+                .setDescription('Turn record announcements on or off (records are kept either way)')
+                .addBooleanOption(option =>
+                    option.setName('enabled')
+                        .setDescription('Announce broken records?')
+                        .setRequired(true)))
+        .addSubcommand(subcommand =>
+            subcommand
+                .setName('channel')
+                .setDescription('Where records are announced (leave empty for under the finish summary)')
+                .addChannelOption(option =>
+                    option.setName('channel')
+                        .setDescription('The channel for announcements')
+                        .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
+                        .setRequired(false)))
+        .addSubcommand(subcommand =>
+            subcommand
+                .setName('timezone')
+                .setDescription('Where the busiest day starts and ends')
+                .addStringOption(option =>
+                    option.setName('zone')
+                        .setDescription('A timezone, like Europe/London')
+                        .setAutocomplete(true)
+                        .setRequired(true)))
         .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
         .setContexts(InteractionContextType.Guild),
+    async autocomplete(interaction) {
+        try {
+            const focused = interaction.options.getFocused(true);
+            if (focused.name === 'zone') return await respondWithTimezones(interaction);
+        } catch (error) {
+            console.error('Could not autocomplete /recordadmin:', error);
+        }
+    },
     async execute(interaction) {
         const group = interaction.options.getSubcommandGroup(false);
         const subcommand = interaction.options.getSubcommand();
         try {
             if (group === 'message') return await handleMessage(interaction, subcommand);
+            if (['announce', 'channel', 'timezone'].includes(subcommand)) return await handleSettings(interaction, subcommand);
         } catch (error) {
             console.error(`/recordadmin ${group ?? ''} ${subcommand} failed in ${interaction.guild.id}:`, error);
             const content = '-# error: my record book caught fire. Ali apologizes, my friend.';
