@@ -53,11 +53,23 @@ module.exports = {
                 .addBooleanOption(option =>
                     option.setName('private')
                         .setDescription('Deliver it by DM, and keep the confirmation to yourself')))
+        .addSubcommand(subcommand =>
+            subcommand
+                .setName('group')
+                .setDescription('Remind several people, and maybe one role, in this channel')
+                .addStringOption(whenOption)
+                .addStringOption(messageOption)
+                .addStringOption(option =>
+                    option.setName('who')
+                        .setDescription('Mention the people (and at most one role) to remind. You are included.')
+                        .setMaxLength(1000)
+                        .setRequired(true)))
         .setContexts(InteractionContextType.Guild, InteractionContextType.BotDM),
     async execute(interaction) {
         try {
             const subcommand = interaction.options.getSubcommand();
             if (subcommand === 'me') return await remindMe(interaction);
+            if (subcommand === 'group') return await remindGroup(interaction);
         } catch (error) {
             console.error(error);
             const content = '-# error:\nAli dropped her notebook... try again in a moment, my friend.';
@@ -214,4 +226,101 @@ async function remindMe(interaction) {
         components: delivery === 'channel' ? buttonsFor(reminder, { leave: false }) : [],
         ephemeral: isPrivate && inGuild,
     });
+}
+
+// ---- /remind group ----
+
+function skippedLine({ away, blind, bots }) {
+    const mention = ids => joinAnd(ids.map(id => `<@${id}>`));
+    const parts = [];
+    if (blind.length) parts.push(`${mention(blind)} (can't see this channel)`);
+    if (away.length) parts.push(`${mention(away)} (not in this bazaar)`);
+    if (bots.length) parts.push(`${mention(bots)} (Ali doesn't remind machines)`);
+    return parts.length ? `-# Left out ${joinAnd(parts)}.` : '';
+}
+
+async function remindGroup(interaction) {
+    if (!interaction.inGuild() || !interaction.guild) {
+        return refuse(interaction, "Group reminders need a server, my friend. It's just you and me here.");
+    }
+    const { guild, channel } = interaction;
+    const creatorId = interaction.user.id;
+    const message = readMessage(interaction);
+    if (!message) return refuse(interaction, EMPTY_MESSAGE);
+
+    const who = interaction.options.getString('who', true);
+    const everyone = "Ali won't ring the whole bazaar at once, my friend. Mention some people, or one role.";
+    if (/@(everyone|here)\b/i.test(who)) return refuse(interaction, everyone);
+    const parsed = reminders.parseTargets(who);
+    // a bare ID can be a role's as well as a user's
+    const isRole = id => guild.roles.cache.has(id);
+    const userIds = parsed.userIds.filter(id => !isRole(id));
+    const roleIds = [...new Set([...parsed.roleIds, ...parsed.userIds.filter(isRole)])];
+    if (roleIds.includes(guild.id)) return refuse(interaction, everyone);
+    if (roleIds.length > reminders.MAX_ROLES) {
+        return refuse(interaction, 'One role per reminder, my friend. Ali can only shout one name at a time.');
+    }
+    if (!userIds.length && !roleIds.length) {
+        return refuse(interaction, 'Who should Ali remind? Mention some people or a role in `who`.');
+    }
+
+    const when = await readWhen(interaction);
+    if (when.error) return refuse(interaction, when.error);
+    if (!botCanPost(interaction)) return refuse(interaction, CANT_POST);
+
+    let role = null;
+    if (roleIds.length) {
+        role = guild.roles.cache.get(roleIds[0]) ?? await guild.roles.fetch(roleIds[0]).catch(() => null);
+        if (!role) return refuse(interaction, "Ali can't find that role in this bazaar, my friend.");
+        // Discord's own rule: an unmentionable role pings only for those who may mention everyone
+        if (!role.mentionable) {
+            if (!interaction.memberPermissions?.has(PermissionFlagsBits.MentionEveryone)) {
+                return refuse(interaction, `Ali can't ping <@&${role.id}> for you: that role isn't mentionable and you can't mention everyone here.`);
+            }
+            if (!interaction.appPermissions?.has(PermissionFlagsBits.MentionEveryone)) {
+                return refuse(interaction, `Ali can't ping <@&${role.id}>: that role isn't mentionable and Ali isn't allowed to mention everyone here.`);
+            }
+        }
+    }
+
+    // each member not in the cache is a REST call, so take the slow path behind a deferred reply
+    const others = userIds.filter(id => id !== creatorId);
+    if (others.some(id => !guild.members.cache.has(id))) await interaction.deferReply();
+    const members = await Promise.all(others.map(id => guild.members.fetch(id).catch(() => null)));
+
+    const targets = [creatorId];
+    const skipped = { away: [], blind: [], bots: [] };
+    others.forEach((id, i) => {
+        const member = members[i];
+        if (!member) skipped.away.push(id);
+        else if (member.user.bot) skipped.bots.push(id);
+        else if (channel && !channel.permissionsFor(member)?.has(PermissionFlagsBits.ViewChannel)) skipped.blind.push(id);
+        else targets.push(id);
+    });
+    const leftOut = skippedLine(skipped);
+    if (targets.length === 1 && !role) {
+        return refuse(interaction, `Ali couldn't find anyone else to remind, my friend.${leftOut ? `\n${leftOut}` : ''}`);
+    }
+    if (targets.length > MAX_TARGETS) return refuse(interaction, LIMIT_ERRORS.too_many_targets);
+
+    const created = await reminders.createReminder({
+        guildId: guild.id,
+        channelId: interaction.channelId,
+        creatorId,
+        targets,
+        roleId: role?.id ?? null,
+        message,
+        whenInput: interaction.options.getString('when', true),
+        delivery: 'channel',
+        dueAt: when.dueAt,
+    });
+    if (created.error) return refuse(interaction, LIMIT_ERRORS[created.error]);
+    const { reminder } = created;
+
+    const names = joinAnd([...targets.map(id => `<@${id}>`), ...(role ? [`<@&${role.id}>`] : [])]);
+    let content = `Noted for ${names}: **${shortText(message, 200)}**, ${dueText(reminder.dueAt)}. Anyone else can join with the button.`;
+    if (leftOut) content += `\n${leftOut}`;
+    if (when.note) content += `\n${when.note}`;
+
+    await confirm(interaction, reminder, { content, components: buttonsFor(reminder, { leave: true }) });
 }
