@@ -1,0 +1,4 @@
+{
+    "mongod": "/path/to/mongod",
+    "port": 27018
+}
