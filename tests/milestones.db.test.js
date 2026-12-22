@@ -563,6 +563,17 @@ describe('milestones', { skip: dbSkip }, () => {
             assert.equal((await records({ silent: false })).length, 0);
         });
 
+        test('sync: false writes nothing, and still shows what the purse holds as reached', async () => {
+            await seedWallet('p4', 300);
+            const progress = await m.getMilestoneProgress(G, 'p4', { sync: false });
+            assert.deepEqual(progress.reached, [
+                { amount: 100, label: 'A Jingling Pouch', reachedAt: null },
+                { amount: 250, label: 'Market Regular', reachedAt: null },
+            ]);
+            assert.deepEqual(progress.next, { amount: 500, label: 'Silk Trader', remaining: 200 });
+            assert.equal((await records({ userId: 'p4' })).length, 0);
+        });
+
         test('switched off: what the purse already holds shows as reached, with no date', async () => {
             await m.setMilestonesEnabled(G, false);
             await s.getWallet(G, 'off');

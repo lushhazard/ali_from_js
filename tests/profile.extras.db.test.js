@@ -115,6 +115,19 @@ describe('profile: sibling sections', { skip: dbSkip }, () => {
         assert.equal(await Wallet.countDocuments({ userId: 'peeked' }), 0);
     });
 
+    test('someone else\'s page records no milestones, but shows what their purse holds', async () => {
+        await Wallet.create({ guildId: G3, userId: 'rich', balance: 300 }); // no listener ran: nothing recorded
+        const profile = await getProfile(G3, 'rich');
+        assert.deepEqual(profile.milestones, {
+            reached: [{ amount: 25, label: 'Pocket Change', reachedAt: null }, { amount: 200, label: 'Big Spender', reachedAt: null }],
+            next: null,
+        });
+        assert.equal(await MilestoneReached.countDocuments({ guildId: G3, userId: 'rich' }), 0);
+        // your own page still syncs them, quietly
+        await getProfile(G3, 'rich', { createWallet: true });
+        assert.equal(await MilestoneReached.countDocuments({ guildId: G3, userId: 'rich', silent: true }), 2);
+    });
+
     test('purse history: the last 30 days, ending at the live balance', async () => {
         const now = new Date();
         const history = await loadHistory(G1, U, now);
