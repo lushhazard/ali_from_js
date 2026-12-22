@@ -2,15 +2,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { Client, Collection, Events, GatewayIntentBits, MessageFlags } = require('discord.js');
 const config = require('./config.json');
-const { initWatchers, startWatcher, getWebsite } = require('./commands/utility/startWatcher.js');
+const { initWatchers, startWatcher, getWebsite, stopWatchers } = require('./commands/utility/startWatcher.js');
 const Watcher = require('./models/watcherSchema.js');
 const PendingApproval = require('./models/pendingApprovalSchema.js');
 const mongoose = require('mongoose');
-
-
-mongoose.connect(config.mongoURI, {
-}).then(() => console.log('Connected to MongoDB'))
-    .catch(err => console.error('MongoDB connection error:', err));
 
 // new client instance
 const client = new Client({
@@ -18,14 +13,16 @@ const client = new Client({
         GatewayIntentBits.Guilds,
         GatewayIntentBits.GuildMessages,
         GatewayIntentBits.MessageContent,
-        GatewayIntentBits.GuildMembers,
     ],
 });
 
 client.commands = new Collection();
 
 const foldersPath = path.join(__dirname, 'commands');
-const commandFolders = fs.readdirSync(foldersPath);
+// only folders: a stray file here (e.g. .DS_Store) would make the readdirSync below throw
+const commandFolders = fs.readdirSync(foldersPath, { withFileTypes: true })
+    .filter(entry => entry.isDirectory())
+    .map(entry => entry.name);
 
 for (const folder of commandFolders) {
     const commandsPath = path.join(foldersPath, folder);
@@ -179,4 +176,38 @@ async function notifyUser(client, userId, message) {
 client.on(Events.Error, error => console.error('Discord client error:', error));
 process.on('unhandledRejection', error => console.error('Unhandled promise rejection:', error));
 
-client.login(config.token);
+// connect to MongoDB before going online: every command and the watchers need it.
+// If either step fails, exit non-zero so Docker or systemd can restart the bot.
+async function start() {
+    try {
+        await mongoose.connect(config.mongoURI);
+        console.log('Connected to MongoDB');
+        await client.login(config.token);
+    } catch (err) {
+        console.error('Startup failed:', err);
+        process.exit(1);
+    }
+}
+
+// `docker stop` sends SIGTERM and kills the process 10 s later; Ctrl+C sends SIGINT.
+// Stop the watchers, leave the gateway and close the database before exiting.
+let shuttingDown = false;
+async function shutdown(signal) {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`${signal} received, shutting down...`);
+    setTimeout(() => process.exit(1), 8000).unref(); // don't hang if something won't close
+    try {
+        stopWatchers();
+        await client.destroy();
+        await mongoose.disconnect();
+        process.exit(0);
+    } catch (err) {
+        console.error('Error during shutdown:', err);
+        process.exit(1);
+    }
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
+
+start();

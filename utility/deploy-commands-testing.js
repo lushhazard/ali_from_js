@@ -6,7 +6,10 @@ const path = require('node:path');
 const commands = [];
 // Grab all the command folders from the commands directory you created earlier
 const foldersPath = path.join(__dirname, '../commands');
-const commandFolders = fs.readdirSync(foldersPath);
+// only folders: a stray file here (e.g. .DS_Store) would make the readdirSync below throw
+const commandFolders = fs.readdirSync(foldersPath, { withFileTypes: true })
+    .filter(entry => entry.isDirectory())
+    .map(entry => entry.name);
 
 for (const folder of commandFolders) {
     // Grab all the command files from the commands directory you created earlier
