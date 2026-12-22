@@ -5,6 +5,8 @@ const config = require('./config.json');
 const { initWatchers, startWatcher, getWebsite, stopWatchers } = require('./commands/utility/startWatcher.js');
 const Watcher = require('./models/watcherSchema.js');
 const PendingApproval = require('./models/pendingApprovalSchema.js');
+const { startReminders, stopReminders } = require('./lib/reminderScheduler.js');
+const { handleButton: handleReminderButton } = require('./commands/utility/remind.js');
 const mongoose = require('mongoose');
 
 // new client instance
@@ -47,6 +49,7 @@ client.once(Events.ClientReady, async readyClient => {
     } catch (err) {
         console.error('Failed to initialize website watchers:', err);
     }
+    startReminders(client);
 });
 // command event handler
 client.on(Events.InteractionCreate, async interaction => {
@@ -91,6 +94,10 @@ client.on(Events.InteractionCreate, async interaction => {
     }
 
     if (interaction.isButton()) { // button..!
+        if (interaction.customId.startsWith('remind_')) {
+            await handleReminderButton(interaction);
+            return;
+        }
         if (!interaction.customId.startsWith('approve_') && !interaction.customId.startsWith('deny_')) {
             return;
         }
@@ -199,6 +206,7 @@ async function shutdown(signal) {
     setTimeout(() => process.exit(1), 8000).unref(); // don't hang if something won't close
     try {
         stopWatchers();
+        await stopReminders();
         await client.destroy();
         await mongoose.disconnect();
         process.exit(0);

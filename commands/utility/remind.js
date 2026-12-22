@@ -497,7 +497,21 @@ async function dropButtons(interaction) {
     }
 }
 
+// never throws: errors are logged and answered with an ephemeral apology
 async function handleButton(interaction) {
+    try {
+        return await answerButton(interaction);
+    } catch (error) {
+        console.error(`Reminder button ${interaction.customId} failed:`, error);
+        if (interaction.replied || interaction.deferred) return;
+        await interaction.reply({
+            content: '-# error:\nAli dropped her notebook... try again in a moment, my friend.',
+            flags: MessageFlags.Ephemeral,
+        }).catch(replyError => console.error('Could not send the error reply:', replyError));
+    }
+}
+
+async function answerButton(interaction) {
     const match = /^remind_(join|leave|cancel)_([a-f\d]{24})$/.exec(interaction.customId);
     if (!match) return ephemeral(interaction, 'That button has gone stale, my friend.');
     const [, action, id] = match;
