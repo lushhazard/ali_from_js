@@ -312,9 +312,19 @@ describe('milestones', { skip: dbSkip }, () => {
             assert.deepEqual(await m.takeOwedFor(G, 'old'), []);
         });
 
+        test('takeOwedFor leaves fresh crossings to the flush', async () => {
+            await s.getWallet(G, 'fresh');
+            await s.credit(G, 'fresh', 60, 'award');
+            assert.deepEqual(await m.takeOwedFor(G, 'fresh'), []);
+            const source = fakeSource();
+            await m.flushMilestones(source);
+            assert.equal(source.channel.sent.length, 1);
+        });
+
         test('takeOwedFor skips removed milestones and uses current labels', async () => {
+            const reachedAt = new Date(Date.now() - 60 * 60 * 1000);
             for (const amount of [100, 250]) {
-                await MilestoneReached.create({ guildId: G, userId: 'v', amount, label: 'old', balanceThen: 300, batch: 'b' });
+                await MilestoneReached.create({ guildId: G, userId: 'v', amount, label: 'old', reachedAt, balanceThen: 300, batch: `b${amount}` });
             }
             await m.removeMilestone(G, 250);
             const owed = await m.takeOwedFor(G, 'v');
