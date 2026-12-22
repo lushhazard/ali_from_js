@@ -45,6 +45,7 @@ module.exports = {
         // Update game details in the database
         gameDetails.currentlyActive = true;
         gameDetails.gameTime = new Date();
+        gameDetails.startedBy = interaction.user.id;
         await gameDetails.save();
 
         // the timer matters more than the betting table, so a failure here only costs the bets
