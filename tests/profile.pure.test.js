@@ -189,8 +189,9 @@ describe('profile: the embed', () => {
         assert.equal(build(fullProfile(), { hasImage: true }).image.url, `attachment://${e.PROFILE_IMAGE}`);
     });
 
-    test('no role colour: bazaar gold', () => {
-        assert.equal(build(fullProfile(), { color: 0 }).color, e.ALI_GOLD);
+    test('no role colour: the lipstick pink /smooches uses', () => {
+        assert.equal(build(fullProfile(), { color: 0 }).color, require('../lib/smoochChart').EMBED_COLOUR);
+        assert.equal(e.FALLBACK_COLOUR, 0xE0457B);
     });
 
     test('records: no emoji or game, and a game name with markdown in it', () => {
