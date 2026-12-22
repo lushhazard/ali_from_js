@@ -120,9 +120,25 @@ describe('computeRecords', () => {
         test('a shared win counts for every winner, and the first to reach it holds it', () => {
             const logs = [log('catan', 30, ['a', 'b'], ['c']), log('catan', 30, ['b', 'a'], ['c'])];
             const record = get(r.computeRecords(logs), 'winStreak', 'catan');
-            assert.deepEqual([record.value, record.holders], [2, ['b']]);
-            const more = get(r.computeRecords([...logs, log('catan', 30, ['a'], ['c'])]), 'winStreak', 'catan');
-            assert.deepEqual([more.value, more.holders], [3, ['a']]);
+            // a was listed first in the first game, so a holds it, whatever the order in the second
+            assert.deepEqual([record.value, record.holders], [2, ['a']]);
+            const more = get(r.computeRecords([...logs, log('catan', 30, ['b'], ['c'])]), 'winStreak', 'catan');
+            assert.deepEqual([more.value, more.holders], [3, ['b']]);
+        });
+
+        test('menu order in a shared win never takes the record from its holder', () => {
+            const logs = [
+                log('catan', 30, ['a'], ['c']), log('catan', 30, ['a'], ['c']), log('catan', 30, ['a'], ['c']), // a holds 3
+                log('catan', 30, ['b'], ['c']), log('catan', 30, ['b'], ['c']), log('catan', 30, ['b'], ['c']), // b ties at 3
+                log('catan', 30, ['b', 'a'], ['c']), // both reach 4, b listed first
+            ];
+            const record = get(r.computeRecords(logs), 'winStreak', 'catan');
+            assert.deepEqual([record.value, record.holders, record.logId], [4, ['a'], logs[6]._id]);
+            // so it's an extension for a, not a new holder
+            const broken = r.findBrokenRecords(r.computeRecords(logs.slice(0, 6)), r.computeRecords(logs), logs[6]._id);
+            const streak = broken.find(entry => entry.type === 'winStreak');
+            assert.equal(streak.extension, true);
+            assert.deepEqual(streak.before.holders, ['a']);
         });
 
         test('a "nobody won" game is a loss for everyone listed', () => {
