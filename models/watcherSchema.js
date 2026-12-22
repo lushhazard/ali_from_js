@@ -5,6 +5,7 @@ const watcherSchema = new Schema({
     guildId: { type: String },
     url: { type: String, required: true },
     contentHash: { type: String, required: true },
+    lastContent: { type: String }, // sanitized page text from the last change, to diff against after a restart
     intervalHours: { type: Number, default: 24 },
     lastChecked: { type: Date, default: Date.now }
 });

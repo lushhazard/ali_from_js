@@ -131,10 +131,11 @@ async function handleApprovalButton(interaction) {
                 guildId: null,
                 url,
                 contentHash,
+                lastContent: content,
                 intervalHours
             });
 
-            startWatcher(interaction.client, doc, content);
+            startWatcher(interaction.client, doc);
 
             await interaction.editReply(`Approved and started watching **${url}** for <@${userId}>.`);
         } catch (err) {
