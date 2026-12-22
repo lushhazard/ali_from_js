@@ -181,7 +181,7 @@ describe('profile: the embed', () => {
         assert.equal(field(json, '❤️ Favourite').value, 'Catan\n24 played · 15 won');
         assert.match(field(json, '🕰️ In the bazaar').value, /^Joined <t:\d+:D>\nPurse opened <t:\d+:R>$/);
         assert.equal(field(json, '🏆 Records in this server').value, '🏛️ Longest game in the bazaar: 4h 12m (Twilight imperium)\n🔥 Longest winning streak: 5 wins (Catan)');
-        assert.equal(field(json, '🏅 Milestones').value, '100 S · 500 S · 1000 S · 2500 S\nNext: 5000 S (2290 S to go)');
+        assert.equal(field(json, '🏅 Milestones').value, '100 S · 500 S · 1000 S · 2500 S\nNext: 5000 S (2290 S to go)\n▰▰▰▰▰▱▱▱▱▱');
         assert.equal(field(json, '🌍 Across all bazaars').value, '112 played · 60 won (54%) · win streak 2\nLongest game: 4h 12m (twilight imperium)');
     });
 
@@ -198,6 +198,10 @@ describe('profile: the embed', () => {
         assert.equal(field(json, '🏆 Records in this server').value, 'Odd one: 3\nQuickest game: 2m (Snap\\_\\*fast\\*)');
     });
 
+    test('milestones: no bar without a progress number', () => {
+        const json = build(fullProfile({ milestones: { reached: [], next: { amount: 100, label: '100 S', remaining: 40 } } }));
+        assert.equal(field(json, '🏅 Milestones').value, 'None yet. Next: 100 S (40 S to go)');
+    });
 
     test('a newcomer: the "nothing yet" lines, nothing empty, no NaN', () => {
         const json = build(newcomer());
@@ -229,7 +233,7 @@ describe('profile: the embed', () => {
     test('siblings present but nothing earned: their "none yet" lines', () => {
         const json = build(fullProfile({ records: [], milestones: { reached: [], next: { amount: 100, label: '100 S', remaining: 40, progress: 0.6 } } }));
         assert.equal(field(json, '🏆 Records in this server').value, 'None yet. Go break something, my friend.');
-        assert.equal(field(json, '🏅 Milestones').value, 'None yet. Next: 100 S (40 S to go)');
+        assert.equal(field(json, '🏅 Milestones').value, 'None yet. Next: 100 S (40 S to go)\n▰▰▰▰▰▰▱▱▱▱');
     });
 
     test('milestones: every one reached, and only the last six shown', () => {

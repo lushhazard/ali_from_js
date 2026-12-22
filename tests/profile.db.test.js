@@ -83,10 +83,10 @@ describe('profile: data', { skip: dbSkip }, () => {
 
         assert.deepEqual(profile.global, { gamesPlayed: 49, gamesWon: 45, currentWinStreak: 3, longestGameName: 'catan', longestGameDuration: 7200 });
 
-        // no logged games (see profile.extras.db.test.js); milestones and graphs aren't wired yet
+        // no logged games, Ali's default milestone ladder (see profile.extras.db.test.js); graphs aren't wired yet
         assert.equal(profile.extras, null);
         assert.deepEqual(profile.records, []);
-        assert.equal(profile.milestones, null);
+        assert.deepEqual(profile.milestones, { reached: [], next: { amount: 100, label: 'A Jingling Pouch', remaining: 50, progress: 0.5 } });
         assert.equal(profile.history, null);
     });
 

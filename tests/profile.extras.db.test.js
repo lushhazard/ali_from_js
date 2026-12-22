@@ -1,4 +1,4 @@
-// /profile's sibling sections (game stats and records) against a real mongod
+// /profile's sibling sections (game stats, records, milestones) against a real mongod
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { dbSkip, connectTestDb, disconnectTestDb } = require('./helpers/db');
@@ -6,10 +6,12 @@ const { getProfile } = require('../lib/profile');
 const { credit, debit } = require('../lib/smooches');
 const Wallet = require('../models/walletSchema');
 const GameLog = require('../models/gameLogSchema');
+const GuildConfig = require('../models/guildConfigSchema');
+const MilestoneReached = require('../models/milestoneReachedSchema');
 
-const G1 = 'guild1'; // games
-const G2 = 'guild2';
-const G3 = 'guild3';
+const G1 = 'guild1'; // games and Ali's default milestones
+const G2 = 'guild2'; // milestones switched off
+const G3 = 'guild3'; // a milestone the welcome purse reaches
 const U = 'user1';
 
 function logGame(guildId, gameName, minutes, winners, losers, timestamp) {
@@ -35,6 +37,11 @@ describe('profile: sibling sections', { skip: dbSkip }, () => {
 
         await credit(G1, U, 100, 'award', 'game1'); // 50 welcome + 100
         await debit(G1, U, 30, 'bet_place', 'round1');
+
+        await GuildConfig.create([
+            { guildId: G2, milestones: { enabled: false } },
+            { guildId: G3, milestones: { entries: [{ amount: 25, label: 'Pocket Change' }, { amount: 200, label: 'Big Spender' }] } },
+        ]);
     });
     after(() => disconnectTestDb());
 
@@ -64,6 +71,36 @@ describe('profile: sibling sections', { skip: dbSkip }, () => {
         assert.equal(other.records.some(record => record.label === 'Longest winning streak' && record.gameName === 'catan'), false);
     });
 
+    test('milestones: Ali\'s ladder, with how far along the next one the purse is', async () => {
+        const { milestones } = await getProfile(G1, U);
+        assert.deepEqual(milestones, { reached: [{ amount: 100, label: 'A Jingling Pouch', reachedAt: milestones.reached[0].reachedAt }], next: { amount: 250, label: 'Market Regular', remaining: 130, progress: 120 / 250 } });
+        assert.ok(milestones.reached[0].reachedAt instanceof Date);
+    });
+
+    test('milestones switched off: no milestones section, and nothing failed', async () => {
+        const profile = await getProfile(G2, U);
+        assert.equal(profile.milestones, null);
+        assert.deepEqual(profile.failed, []);
+    });
+
+    test('your first page: the welcome purse\'s milestone is still owed a celebration', async () => {
+        const profile = await getProfile(G3, 'newcomer', { createWallet: true });
+        assert.equal(profile.wallet.balance, 50);
+        assert.deepEqual(profile.milestones.reached.map(m => m.amount), [25]);
+        assert.deepEqual(profile.milestones.next, { amount: 200, label: 'Big Spender', remaining: 150, progress: 0.25 });
+        // owed (not silent, not announced), so index.js's flushMilestones after the reply celebrates it
+        const reached = await MilestoneReached.findOne({ guildId: G3, userId: 'newcomer', amount: 25 }).lean();
+        assert.equal(reached.silent, false);
+        assert.equal(reached.announcedAt, null);
+    });
+
+    test('someone else\'s page creates no wallet, even with every sibling on', async () => {
+        const profile = await getProfile(G3, 'peeked');
+        assert.equal(profile.wallet, null);
+        assert.deepEqual(profile.milestones, { reached: [], next: { amount: 25, label: 'Pocket Change', remaining: 25, progress: 0 } });
+        assert.equal(await Wallet.countDocuments({ userId: 'peeked' }), 0);
+    });
+
     test('a failing sibling only drops its own section', async t => {
         t.mock.method(GameLog, 'find', () => { throw new Error('logs down'); });
         t.mock.method(console, 'error', () => {});
@@ -72,6 +109,7 @@ describe('profile: sibling sections', { skip: dbSkip }, () => {
         assert.equal(profile.extras, null);
         assert.equal(profile.records, null);
         assert.equal(profile.wallet.balance, 120);
+        assert.ok(profile.milestones);
         assert.equal(profile.isEmpty, false);
     });
 });
