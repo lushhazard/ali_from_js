@@ -207,8 +207,9 @@ async function handleGameFinish(interaction, gameName, gameTimeSeconds, roundId)
                     content: completionMessage,
                     components: [],
                 });
-                await flushMilestones(collectedInteraction);
                 collector.stop();
+                // last, so a slow flush can't run into the menu's time limit
+                await flushMilestones(collectedInteraction);
             }
         } catch (err) {
             console.error('Error handling collected interaction:', err);
