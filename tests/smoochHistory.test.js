@@ -90,6 +90,7 @@ describe('smoochHistory', { skip: dbSkip }, () => {
         const top = await h.topWallets(G);
         assert.deepEqual(top.map(w => [w.userId, w.balance]), [['legacy', 100], ['old', 100], ['newbie', 62]]);
         assert.deepEqual((await h.topWallets(G, 1)).map(w => w.userId), ['legacy']);
+        assert.equal(await h.countWallets(G), 3);
     });
 
     test('hasWallet looks without creating one', async () => {
