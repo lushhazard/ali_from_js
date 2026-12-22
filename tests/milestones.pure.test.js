@@ -154,6 +154,14 @@ describe('progress', () => {
         assert.equal(m.describeProgress(LADDER, [100, 500], 200).next.amount, 250);
     });
 
+    test('milestones at or below the purse count as reached, even with no record', () => {
+        assert.deepEqual(m.describeProgress(LADDER, [], 600), {
+            next: { amount: 1000, label: 'L1000', remaining: 400 },
+            progress: 0.6,
+        });
+        assert.deepEqual(m.describeProgress(LADDER, [], 1000), { next: null, progress: 1 });
+    });
+
     test('everything reached, or nothing to reach', () => {
         assert.deepEqual(m.describeProgress(LADDER, amounts(LADDER), 5000), { next: null, progress: 1 });
         assert.deepEqual(m.describeProgress([], [], 5000), { next: null, progress: 0 });
