@@ -1,7 +1,7 @@
 const { SlashCommandBuilder, PermissionFlagsBits, InteractionContextType } = require('discord.js');
 const GameDetails = require('../../models/gameDetailsSchema');
 const respondWithGames = require('../../lib/gameAutocomplete');
-const { MAX_RANGE, getRange, describeRange, formatRange } = require('../../lib/smooches');
+const { MAX_RANGE, getRange, describeRange, formatRange, formatSmooches, refundRound } = require('../../lib/smooches');
 
 const gameOption = option =>
     option.setName('game')
@@ -39,6 +39,11 @@ module.exports = {
                         .setName('reset')
                         .setDescription('Let Ali work out the range from how the game is played')
                         .addStringOption(gameOption)))
+        .addSubcommand(subcommand =>
+            subcommand
+                .setName('refundbets')
+                .setDescription('Give back every stake on a round that will never be finished')
+                .addStringOption(gameOption))
         .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
         .setContexts(InteractionContextType.Guild),
     async autocomplete(interaction) {
@@ -72,6 +77,14 @@ module.exports = {
 
                 const range = await getRange(guildId, gameName);
                 return interaction.reply(`Back to my own judgement then. \`${gameName}\` pays ${describeRange(range)}.`);
+            }
+
+            if (subcommand === 'refundbets') {
+                const result = await refundRound(guildId, gameName);
+                if (!result) {
+                    return interaction.reply(`There's no betting round on \`${gameName}\` to refund, my friend.`);
+                }
+                return interaction.reply(`I've handed back ${result.count} stake${result.count === 1 ? '' : 's'} (${formatSmooches(result.total)}) on \`${gameName}\`. The betting table is cleared.`);
             }
         } catch (error) {
             console.error(error);

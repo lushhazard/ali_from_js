@@ -1,5 +1,6 @@
 const { SlashCommandBuilder } = require('discord.js');
 const GameDetails = require('../../models/gameDetailsSchema');
+const { openRound } = require('../../lib/smooches');
 
 module.exports = {
     data: new SlashCommandBuilder()
@@ -45,6 +46,14 @@ module.exports = {
         gameDetails.gameTime = new Date();
         await gameDetails.save();
 
-        return interaction.reply(`My pocket watch is ticking.`);
+        // the timer matters more than the betting table, so a failure here only costs the bets
+        try {
+            const { betsCloseAt } = await openRound(guildId, gameName);
+            const closes = Math.floor(betsCloseAt.getTime() / 1000);
+            return interaction.reply(`My pocket watch is ticking. The betting table is open until <t:${closes}:t>, my friend: \`/bet place\` to back a winner.`);
+        } catch (error) {
+            console.error(`Could not open a betting round for ${gameName} in ${guildId}:`, error);
+            return interaction.reply(`My pocket watch is ticking.\n-# error: the betting table is stuck shut this round. Ali apologizes.`);
+        }
     },
 };
