@@ -12,6 +12,7 @@ const gameDetailsSchema = new Schema({
     gameName: { type: String, required: true },
     currentlyActive: { type: Boolean, default: false },
     gameTime: { type: Number, required: false },
+    startedBy: { type: String, default: null }, // who ran /startgame; overwritten by the next start
     description: { type: String, default: '' },
     savedInfo: [{ type: String }],
     trackedAt: { type: Date, default: Date.now },
