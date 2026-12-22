@@ -1,8 +1,7 @@
-const { SlashCommandBuilder, InteractionContextType } = require('discord.js');
+const { SlashCommandBuilder, InteractionContextType, AttachmentBuilder } = require('discord.js');
 const { createCanvas, loadImage } = require('canvas');
 const getGameModel = require('../../models/scoreboardSchema');
 const GameDetails = require('../../models/gameDetailsSchema');
-const fs = require('fs');
 
 module.exports = {
     data: new SlashCommandBuilder()
@@ -53,18 +52,19 @@ module.exports = {
         }
 
         // Generate the scoreboard image
-        const scoreboardImagePath = await generateScoreboardImage(playerScores, gameName, guildId);
+        const scoreboardImage = await generateScoreboardImage(playerScores, gameName);
 
         // Send the generated image to Discord
         await interaction.editReply({
             content: `Here's the scoreboard for ${gameName.charAt(0).toUpperCase() + gameName.slice(1)} sorted by ${sortBy.charAt(0).toUpperCase() + sortBy.slice(1)}:`,
-            files: [scoreboardImagePath],
+            // sent straight from memory: no temp file, so no path built from the game's name
+            files: [new AttachmentBuilder(scoreboardImage, { name: 'scoreboard.png' })],
         });
     },
 };
 
 // Function to generate the scoreboard image using canvas
-async function generateScoreboardImage(playerScores, gameName, guildId) {
+async function generateScoreboardImage(playerScores, gameName) {
     const canvasWidth = 460;
     const canvasHeight = (140 + (30 * playerScores.length));
     const canvas = createCanvas(canvasWidth, canvasHeight);
@@ -136,11 +136,7 @@ async function generateScoreboardImage(playerScores, gameName, guildId) {
             ctx.fillText(winPercent + "%", columnPositions[3] + rightering, yOffset);
         });
 
-        const buffer = canvas.toBuffer('image/png');
-        const outputPath = `./tmp/${guildId}-${gameName}.png`;
-
-        fs.writeFileSync(outputPath, buffer);
-        return outputPath;
+        return canvas.toBuffer('image/png');
 
     } catch (error) {
         console.error("Error loading image or generating scoreboard:", error);
