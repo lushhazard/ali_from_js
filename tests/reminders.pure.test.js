@@ -3,6 +3,7 @@ const { describe, test } = require('node:test');
 const assert = require('node:assert/strict');
 const { PermissionsBitField, PermissionFlagsBits } = require('discord.js');
 const r = require('../lib/reminders');
+const { nextDelay, MAX_SLEEP_MS } = require('../lib/reminderScheduler');
 
 const A = '100000000000000001';
 const B = '100000000000000002';
@@ -155,5 +156,18 @@ describe('reminders: planDelivery', () => {
 
     test('set in a DM: nowhere else to go', () => {
         assert.equal(r.planDelivery(reminder({ delivery: 'dm', guildId: null })).notice, null);
+    });
+});
+
+describe('reminders: nextDelay', () => {
+    test('the timer never sleeps past a minute', () => {
+        assert.equal(nextDelay(NOW, null, false), MAX_SLEEP_MS);
+        assert.equal(MAX_SLEEP_MS, 60 * 1000);
+        assert.equal(nextDelay(NOW, new Date(NOW + 5000), false), 5000);
+        assert.equal(nextDelay(NOW, new Date(NOW - 5000), false), 0);
+        assert.equal(nextDelay(NOW, new Date(NOW + 3 * 24 * 3600 * 1000), false), MAX_SLEEP_MS);
+        assert.equal(nextDelay(NOW, new Date(NOW + 400 * 24 * 3600 * 1000), false), MAX_SLEEP_MS);
+        assert.equal(nextDelay(NOW, new Date(NOW + 5000), true), 1000);
+        assert.ok(nextDelay(NOW, new Date(8.64e15), false) <= 2 ** 31 - 1);
     });
 });
