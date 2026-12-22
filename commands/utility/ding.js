@@ -1,8 +1,9 @@
-const { SlashCommandBuilder } = require('discord.js');
+const { SlashCommandBuilder, InteractionContextType } = require('discord.js');
 
 module.exports = {
     data: new SlashCommandBuilder()
         .setName('ding')
+        .setContexts(InteractionContextType.Guild) // needs a server: reads interaction.member
         .setDescription('Replies with Dong!'),
     async execute(interaction) {
         await interaction.reply(`Dong. Did you want something?\n

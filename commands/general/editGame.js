@@ -1,9 +1,10 @@
-const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
+const { SlashCommandBuilder, InteractionContextType, PermissionFlagsBits } = require('discord.js');
 const GameDetails = require('../../models/gameDetailsSchema');
 
 module.exports = {
     data: new SlashCommandBuilder()
         .setName('editgame')
+        .setContexts(InteractionContextType.Guild) // needs a server: reads interaction.guild
         .setDescription('Add/edit game info for tracked games.')
         .addSubcommand(subcommand =>
             subcommand

@@ -1,4 +1,4 @@
-const { ActionRowBuilder, UserSelectMenuBuilder, SlashCommandBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require('discord.js');
+const { ActionRowBuilder, UserSelectMenuBuilder, SlashCommandBuilder, InteractionContextType, ButtonBuilder, ButtonStyle, MessageFlags } = require('discord.js');
 const GameLog = require('../../models/gameLogSchema');
 const GameDetails = require('../../models/gameDetailsSchema');
 const getGameModel = require('../../models/scoreboardSchema');
@@ -8,6 +8,7 @@ const User = require('../../models/userSchema');
 module.exports = {
     data: new SlashCommandBuilder()
         .setName('finishgame')
+        .setContexts(InteractionContextType.Guild) // needs a server: reads interaction.guild
         .setDescription('Finish a game and register the winners and players')
         .addStringOption(option =>
             option.setName('game')
