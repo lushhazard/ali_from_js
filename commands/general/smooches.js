@@ -138,6 +138,7 @@ async function graph(interaction) {
         members = await fetchMembers(guild, top.map(wallet => wallet.userId));
         const present = top.filter(wallet => members.has(wallet.userId));
         userIds = present.slice(0, MAX_LINES).map(wallet => wallet.userId);
+        // past the first TOP_CANDIDATES purses nobody is looked up, so all of those count as not shown
         notShown = present.length - userIds.length + Math.max(0, total - top.length);
         if (!userIds.length) {
             return interaction.editReply('My notebook has no Smooches in it yet, my friend. Finish a game and the coins will start flowing.');
