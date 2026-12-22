@@ -1,6 +1,7 @@
 const { MessageFlags, SlashCommandBuilder, AttachmentBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const { diffLines } = require('diff');
 const Watcher = require('../../models/watcherSchema.js');
+const PendingApproval = require('../../models/pendingApprovalSchema.js');
 const { fetchPublicText, urlProblem } = require('../../lib/safeFetch.js');
 const config = require('../../config.json');
 const crypto = require('node:crypto');
@@ -54,7 +55,7 @@ module.exports = {
         try {
             const owner = await interaction.client.users.fetch(config.ownerId);
 
-            interaction.client.pendingApprovals.set(requestId, { userId, url, intervalHours });
+            await PendingApproval.create({ requestId, userId, url, intervalHours });
 
             const approvalEmbed = new EmbedBuilder()
                 .setTitle('New Watch Request')
@@ -80,8 +81,10 @@ module.exports = {
             );
 
         } catch (err) {
-            console.error('Failed to watch site:', err.message);
-            await interaction.editReply(`Ali can't tell what that link is.`);
+            // usually the owner has DMs closed; the request can't be approved, so drop it
+            console.error('Failed to send the watch request to the owner:', err.message);
+            await PendingApproval.deleteOne({ requestId }).catch(() => {});
+            await interaction.editReply(`-# error:\nAli couldn't reach the boss about your request, my friend. Try again later.`);
         }
     }
 };
