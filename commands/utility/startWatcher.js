@@ -166,6 +166,10 @@ function startWatcher(client, doc) {
                         '```diff\n' + preview + '```',
                     files: [attachment]
                 });
+            } else {
+                // nothing changed, but /listwatchers shows when we last looked
+                dbDoc.lastChecked = new Date();
+                await dbDoc.save();
             }
         } catch (err) {
             console.error(`Watcher error (${doc.url}):`, err.message);
