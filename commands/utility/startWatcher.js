@@ -237,6 +237,13 @@ module.exports.initWatchers = async (client) => {
     }
 };
 
+// stop every running watcher timer, e.g. on shutdown
+function stopWatchers() {
+    for (const handle of activeWatchers.values()) clearInterval(handle);
+    activeWatchers.clear();
+}
+
 module.exports.activeWatchers = activeWatchers;
+module.exports.stopWatchers = stopWatchers;
 module.exports.getWebsite = getWebsite;
 module.exports.startWatcher = startWatcher;
