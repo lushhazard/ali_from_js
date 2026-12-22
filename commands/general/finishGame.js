@@ -175,7 +175,7 @@ async function registerGameResults(winners, losers, interaction, gameName, gameT
         if (gameTimeSeconds == null) {
             throw new Error('Game duration is missing.');
         }
-        guildId = interaction.guild.id
+        const guildId = interaction.guild.id;
         console.log(guildId);
         // Fetch user details from Discord API (to get usernames)
         const winnerDetails = winners.map(userId => {
@@ -211,15 +211,15 @@ async function registerGameResults(winners, losers, interaction, gameName, gameT
 async function updateScoreboard(winners, losers, interaction, gameName, gameTimeSeconds) {
     const allPlayers = [...winners, ...losers]; // Combine winners and losers into all players
 
-    guildId = interaction.guild.id
+    const guildId = interaction.guild.id;
 
     const GameModel = getGameModel(guildId, gameName);
 
     for (const playerId of allPlayers) {
 
         // 
-        user = interaction.guild.members.cache.get(playerId);
-        playerName = user ? user.user.displayName : 'Unknown';
+        const user = interaction.guild.members.cache.get(playerId);
+        const playerName = user ? user.user.displayName : 'Unknown';
 
         // check if a scoreboard entry exists for this player in this game
         let playerStats = await GameModel.findOne({ playerId });

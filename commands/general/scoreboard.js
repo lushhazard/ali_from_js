@@ -124,7 +124,7 @@ async function generateScoreboardImage(playerScores, gameName, guildId) {
             const gamesPlayed = player.gamesPlayed;
             const winPercent = ((gamesWon / gamesPlayed) * 100).toFixed(1);
 
-            yOffset = vertical_offset + 20 + index * 30;
+            const yOffset = vertical_offset + 20 + index * 30;
 
             ctx.textAlign = 'left';
             ctx.fillText(playerName, columnPositions[0], yOffset);
