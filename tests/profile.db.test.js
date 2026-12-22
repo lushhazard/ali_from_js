@@ -87,6 +87,17 @@ describe('profile: data', { skip: dbSkip }, () => {
         for (const section of ['extras', 'records', 'milestones', 'history']) assert.equal(profile[section], null, section);
     });
 
+    test('a round left half-settled counts once, by its strongest status', async () => {
+        await Bet.create([
+            bet({ bettorId: 'mixer', roundId: 'm1', amount: 10, status: 'open' }),
+            bet({ bettorId: 'mixer', roundId: 'm1', amount: 20, status: 'won', payout: 80 }),
+            bet({ bettorId: 'mixer', roundId: 'm2', amount: 5, status: 'refunded', payout: 5 }),
+            bet({ bettorId: 'mixer', roundId: 'm2', amount: 5, status: 'lost' }),
+        ]);
+        const { bets } = await getProfile(G1, 'mixer');
+        assert.deepEqual(bets, { rounds: 2, won: 1, lost: 1, refunded: 0, open: 0, staked: 40, bestPayout: 80 });
+    });
+
     test('no User document: no global section', async () => {
         const profile = await getProfile(G1, 'twin');
         assert.equal(profile.global, null);

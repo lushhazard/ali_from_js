@@ -1,7 +1,7 @@
 // /profile helpers and embed layout, no database
 const { describe, test } = require('node:test');
 const assert = require('node:assert/strict');
-const { summarizeBets, summarizeGames, isEmptyProfile } = require('../lib/profile');
+const { roundStatus, summarizeBets, summarizeGames, isEmptyProfile } = require('../lib/profile');
 const e = require('../lib/profileEmbed');
 
 const NO_BETS = { rounds: 0, won: 0, lost: 0, refunded: 0, open: 0, staked: 0, bestPayout: 0 };
@@ -58,12 +58,27 @@ describe('profile: summarizeBets', () => {
 
     test('counts rounds per status, and the best payout only from won rounds', () => {
         const summary = summarizeBets([
-            { _id: 'won', rounds: 2, staked: 100, payout: 450, best: 300 },
-            { _id: 'lost', rounds: 3, staked: 90, payout: 0, best: 0 },
-            { _id: 'refunded', rounds: 1, staked: 20, payout: 20, best: 999 },
-            { _id: 'open', rounds: 1, staked: 10, payout: 0, best: 0 },
+            { _id: 'r1', statuses: ['won'], staked: 50, payout: 150 },
+            { _id: 'r2', statuses: ['won'], staked: 50, payout: 300 },
+            { _id: 'r3', statuses: ['lost'], staked: 90, payout: 0 },
+            { _id: 'r4', statuses: ['refunded'], staked: 20, payout: 999 },
+            { _id: 'r5', statuses: ['open'], staked: 10, payout: 0 },
         ]);
-        assert.deepEqual(summary, { rounds: 7, won: 2, lost: 3, refunded: 1, open: 1, staked: 220, bestPayout: 300 });
+        assert.deepEqual(summary, { rounds: 5, won: 2, lost: 1, refunded: 1, open: 1, staked: 220, bestPayout: 300 });
+    });
+
+    test('a round with mixed statuses counts once: won, then lost, refunded, open', () => {
+        assert.equal(roundStatus(['open', 'won']), 'won');
+        assert.equal(roundStatus(['open', 'refunded', 'lost']), 'lost');
+        assert.equal(roundStatus(['open', 'refunded']), 'refunded');
+        assert.equal(roundStatus(['open']), 'open');
+        assert.equal(roundStatus(['bogus']), null);
+        const summary = summarizeBets([
+            { _id: 'r1', statuses: ['open', 'won'], staked: 30, payout: 60 },
+            { _id: 'r2', statuses: ['refunded', 'open'], staked: 10, payout: 10 },
+            { _id: 'r3', statuses: ['bogus'], staked: 5, payout: 0 },
+        ]);
+        assert.deepEqual(summary, { rounds: 2, won: 1, lost: 0, refunded: 1, open: 0, staked: 40, bestPayout: 60 });
     });
 });
 
