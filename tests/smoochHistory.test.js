@@ -99,3 +99,40 @@ describe('smoochHistory', { skip: dbSkip }, () => {
         assert.equal(await Wallet.countDocuments({ userId: 'nobody' }), 0);
     });
 });
+
+describe('smoochHistory: concurrent changes', { skip: dbSkip }, () => {
+    const s = require('../lib/smooches');
+    before(() => connectTestDb('history_burst'));
+    after(() => disconnectTestDb());
+
+    test('20 concurrent credits draw a rising line that ends at the wallet', async () => {
+        await s.getWallet(G, 'busy');
+        await Promise.all(Array.from({ length: 20 }, () => s.credit(G, 'busy', 1, 'admin')));
+        const [series] = await h.getBalanceSeries(G, ['busy'], h.periodRange('7d'));
+        const balances = series.points.map(p => p.balance);
+        // every row in the order it was applied in: 50, 51, ..., 70, then the live balance
+        assert.deepEqual(balances, [...Array.from({ length: 21 }, (_, i) => 50 + i), 70]);
+    });
+
+    test('rows stored out of order are not a corruption', async () => {
+        const at = ms => new Date(Date.UTC(2026, 5, 1) + ms);
+        await Wallet.create({ guildId: G, userId: 'swapped', balance: 53 });
+        await Ledger.create([
+            { guildId: G, userId: 'swapped', delta: 50, reason: 'welcome', balanceAfter: 50, timestamp: at(0) },
+            { guildId: G, userId: 'swapped', delta: 1, reason: 'admin', balanceAfter: 51, timestamp: at(60000) },
+            { guildId: G, userId: 'swapped', delta: 1, reason: 'admin', balanceAfter: 53, timestamp: at(60001) },
+            { guildId: G, userId: 'swapped', delta: 1, reason: 'admin', balanceAfter: 52, timestamp: at(60002) },
+        ]);
+        // a period starting just after the burst starts at the burst's true end
+        assert.equal(await h.balanceBefore(G, 'swapped', at(60003)), 53);
+        const { backfill } = require('../utility/backfillLedgerBalances');
+        const summary = await backfill({ log: () => {} });
+        assert.deepEqual(summary.mismatches.filter(m => m.userId === 'swapped'), []);
+    });
+
+    test('a purse without any ledger rows is drawn flat at its balance', async () => {
+        await Wallet.create({ guildId: G, userId: 'unlogged', balance: 42 });
+        const [series] = await h.getBalanceSeries(G, ['unlogged'], h.periodRange('30d'));
+        assert.deepEqual(series.points.map(p => p.balance), [42, 42]);
+    });
+});

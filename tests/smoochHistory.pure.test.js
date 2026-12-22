@@ -124,3 +124,71 @@ describe('sumByReason', () => {
         assert.deepEqual(h.sumByReason([]), { games: 0, bets: 0, welcome: 0, admin: 0 });
     });
 });
+
+// rows of concurrent changes, ms apart: [msAfterNow, delta, balanceAfter]
+const burst = entries => entries.map(([ms, delta, balanceAfter], i) =>
+    ({ _id: `r${i}`, timestamp: new Date(NOW.getTime() + ms), delta, balanceAfter, reason: 'award' }));
+
+describe('orderRows', () => {
+    test('puts rows of a burst back into the order they were applied in', () => {
+        // applied 51, 52, 53, but the ledger stored 52 first
+        const rows = burst([[0, 1, 52], [0, 1, 51], [1, 1, 53]]);
+        assert.deepEqual(h.orderRows(rows, 50).map(r => r.balanceAfter), [51, 52, 53]);
+    });
+
+    test('leaves rows in order when they already chain', () => {
+        const rows = burst([[0, 50, 50], [5, -10, 40], [9, 30, 70]]);
+        assert.deepEqual(h.orderRows(rows, 0).map(r => r._id), ['r0', 'r1', 'r2']);
+    });
+
+    test('rows far apart are never swapped', () => {
+        const rows = burst([[0, 1, 52], [60000, 1, 51]]);
+        assert.deepEqual(h.orderRows(rows, 50).map(r => r.balanceAfter), [52, 51]);
+    });
+
+    test('after a lost row the run starts at its own chain head', () => {
+        // the balance before was 50 by the ledger, but the run starts from 60
+        const rows = burst([[0, 1, 62], [0, 1, 61], [1, 1, 63]]);
+        assert.deepEqual(h.orderRows(rows, 50).map(r => r.balanceAfter), [61, 62, 63]);
+    });
+
+    test('runs with old rows keep their order', () => {
+        const rows = burst([[0, 1, null], [0, 1, 51], [1, 1, null]]);
+        assert.deepEqual(h.orderRows(rows, 49).map(r => r._id), ['r0', 'r1', 'r2']);
+    });
+});
+
+describe('lastBalance and ledgerBalance', () => {
+    test('a burst ending out of order still ends at the true balance', () => {
+        const rows = burst([[0, 50, 50], [60000, 1, 51], [60000, 1, 53], [60001, 1, 52]]);
+        assert.equal(h.lastBalance(rows.slice(1)), 53);
+        assert.equal(h.ledgerBalance(rows), 53);
+    });
+
+    test('falls back to the latest row when the end is unclear', () => {
+        // +5 and -5 from 100: 100 and 105 are both balances some row was applied to
+        const rows = burst([[0, 5, 105], [0, -5, 100]]);
+        assert.equal(h.lastBalance(rows), 100);
+        assert.equal(h.lastBalance([]), null);
+    });
+
+    test('ledgerBalance adds up old rows', () => {
+        assert.equal(h.ledgerBalance(burst([[0, 50, null], [60000, -10, null]])), 40);
+        assert.equal(h.ledgerBalance([]), 0);
+    });
+});
+
+describe('buildSeries with bursts and a live balance', () => {
+    test('a burst is drawn in applied order, with time never going backwards', () => {
+        // applied 51, 52, 53; stored with 52's timestamp first
+        const rows = burst([[1, 1, 52], [2, 1, 51], [3, 1, 53]]);
+        const points = h.buildSeries(50, rows, daysAgo(1), new Date(NOW.getTime() + 1000));
+        assert.deepEqual(points.map(p => p.balance), [50, 51, 52, 53, 53]);
+        for (let i = 1; i < points.length; i++) assert.ok(points[i].t >= points[i - 1].t);
+    });
+
+    test('the live wallet balance is the last point', () => {
+        const rows = [ledgerRow(daysAgo(2), 10, 110)];
+        assert.deepEqual(h.buildSeries(100, rows, daysAgo(30), NOW, 111).map(p => p.balance), [100, 110, 111]);
+    });
+});
