@@ -18,6 +18,7 @@ module.exports = {
         .addNumberOption(option =>
             option.setName('time')
                 .setDescription('Duration of the game in minutes')
+                .setMinValue(1)
                 .setRequired(false) // Time... is optional!
         ),
 
@@ -43,9 +44,9 @@ module.exports = {
             });
         }
         const providedTime = interaction.options.getNumber('time');
-        let gameTimeSeconds = providedTime * 60;
+        let gameTimeSeconds = providedTime != null ? Math.round(providedTime * 60) : null;
 
-        if (!gameTimeSeconds && gameDetails.currentlyActive) {
+        if (gameTimeSeconds == null && gameDetails.currentlyActive) {
             const gameStartTime = gameDetails.gameTime;
             // convert milliseconds to seconds
             gameTimeSeconds = Math.floor((Date.now() - gameStartTime) / 1000);
