@@ -408,7 +408,12 @@ function describeCreated(reminder) {
 }
 
 function failureReason(reminder) {
-    return reminder.delivery === 'dm' ? 'your DMs were shut' : "Ali couldn't reach the channel or anyone's DMs";
+    if (reminder.failReason === 'dms_closed') return 'your DMs were shut';
+    if (reminder.failReason === 'gave_up') return 'Ali kept dozing off mid-delivery';
+    if (reminder.failReason === 'unreachable') {
+        return reminder.delivery === 'dm' ? "Ali couldn't get it to you by post" : "Ali couldn't reach the channel or anyone's DMs";
+    }
+    return "Ali couldn't deliver it";
 }
 
 async function list(interaction) {

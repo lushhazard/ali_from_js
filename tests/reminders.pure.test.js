@@ -104,6 +104,9 @@ describe('reminders: buildReminderMessage', () => {
         assert.ok(!notice.content.includes('secret'));
         assert.ok(notice.content.includes(`<@${A}>`));
         assert.deepEqual(notice.allowedMentions, { parse: [], users: [A], roles: [] });
+        assert.doesNotMatch(notice.content, /DMs are shut/, 'neutral unless Discord said the DMs are shut');
+        const shut = r.buildPrivateFailureNotice(reminder({ delivery: 'dm' }), { reason: 'dms_closed' });
+        assert.match(shut.content, /your DMs are shut/);
     });
 });
 

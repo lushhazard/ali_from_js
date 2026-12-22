@@ -98,6 +98,7 @@ describe('reminders: delivery', { skip: dbSkip }, () => {
         const { result, doc } = await claimAndDeliver(adapter);
         assert.equal(result, 'failed');
         assert.equal(doc.status, 'failed');
+        assert.equal(doc.failReason, 'unreachable');
         assert.ok(doc.finishedAt && doc.expireAt);
         assert.equal(adapter.removed.length, 1);
     });
@@ -118,6 +119,21 @@ describe('reminders: delivery', { skip: dbSkip }, () => {
         assert.equal(adapter.sends.length, 1);
         assert.deepEqual([adapter.sends[0].kind, adapter.sends[0].id], ['channel', 'chan1']);
         assert.ok(!adapter.sends[0].content.includes('secret'));
+        assert.match(adapter.sends[0].content, /your DMs are shut/);
+        assert.equal(doc.failReason, 'dms_closed');
+    });
+
+    test('private, DM failing transiently three times: failed, without blaming shut DMs', async () => {
+        adapter.fail.users.A = 500;
+        await make({ delivery: 'dm' });
+        await claimAndDeliver(adapter);
+        await claimAndDeliver(adapter, NOW + MIN);
+        const { result, doc } = await claimAndDeliver(adapter, NOW + 6 * MIN);
+        assert.equal(result, 'failed');
+        assert.equal(doc.failReason, 'unreachable');
+        assert.equal(adapter.sends.length, 1);
+        assert.doesNotMatch(adapter.sends[0].content, /DMs are shut/);
+        assert.match(adapter.sends[0].content, /couldn't get it to you by post/);
     });
 
     test('private, set in a DM: DMed, and nothing else if that fails', async () => {

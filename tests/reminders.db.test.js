@@ -100,6 +100,7 @@ describe('reminders: database', { skip: dbSkip }, () => {
             assert.deepEqual(swept.map(doc => String(doc._id)), [String(exhausted._id)]);
             const failed = await Reminder.findById(exhausted._id).lean();
             assert.equal(failed.status, 'failed');
+            assert.equal(failed.failReason, 'gave_up');
             assert.ok(failed.expireAt && failed.finishedAt);
         });
 

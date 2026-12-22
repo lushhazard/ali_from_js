@@ -19,6 +19,9 @@ const reminderSchema = new Schema({
     claimedAt: { type: Date, default: null },
     attempts: { type: Number, default: 0 },
     lastError: { type: String, default: null },
+    // why a failed reminder failed, for /remind list: the DMs were shut, it couldn't be
+    // reached otherwise (or kept failing), or the bot kept stopping mid-delivery
+    failReason: { type: String, enum: ['dms_closed', 'unreachable', 'gave_up', null], default: null },
     sentAt: { type: Date, default: null },
     finishedAt: { type: Date, default: null }, // when it became sent, failed or cancelled
     cancelledBy: { type: String, default: null },

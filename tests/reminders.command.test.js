@@ -329,7 +329,9 @@ describe('reminders: /remind', { skip: dbSkip }, () => {
             await run({ sub: 'me', options: { when: '1h', message: 'buy milk' } });
             await run({ sub: 'group', user: B, guild: fakeGuild({ cached: [B] }), options: { when: '2h', message: 'dnd prep', who: `<@${A}>` } });
             await Reminder.create({ guildId: G, channelId: 'chan1', creatorId: A, targets: [A], message: 'dentist', delivery: 'dm',
-                dueAt: new Date(), status: 'failed', finishedAt: new Date() });
+                dueAt: new Date(), status: 'failed', failReason: 'dms_closed', finishedAt: new Date() });
+            await Reminder.create({ guildId: G, channelId: 'chan1', creatorId: A, targets: [A], message: 'vet', delivery: 'dm',
+                dueAt: new Date(), status: 'failed', failReason: 'unreachable', finishedAt: new Date(Date.now() - 1000) });
 
             const reply = last(await run({ sub: 'list' }));
             assert.ok(isEphemeral(reply));
@@ -341,6 +343,7 @@ describe('reminders: /remind', { skip: dbSkip }, () => {
             assert.match(lines[3], new RegExp(`^- <t:\\d+:R> · dnd prep \\(from <@${B}>\\)$`));
             assert.equal(lines[4], "-# Couldn't deliver:");
             assert.match(lines[5], /^-# - <t:\d+:R> · dentist \(your DMs were shut\)$/);
+            assert.match(lines[6], /^-# - <t:\d+:R> · vet \(Ali couldn't get it to you by post\)$/);
         });
 
         test('a long page is cut short', async () => {
