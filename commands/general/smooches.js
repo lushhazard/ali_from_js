@@ -61,6 +61,21 @@ function addPeriodOption(subcommand) {
             .setRequired(false));
 }
 
+// a member's display name. A member Discord sent with the interaction is a raw API object when the
+// server isn't cached, which has nick and user instead of displayName.
+const memberName = member => member.displayName ?? member.nick ?? member.user?.global_name ?? member.user?.username;
+
+// the members picked in user options, as resolved with the interaction (no extra fetch)
+function pickedMembers(interaction, optionNames) {
+    const members = new Map();
+    for (const name of optionNames) {
+        const user = interaction.options.getUser(name);
+        const member = interaction.options.getMember(name);
+        if (user && member) members.set(user.id, member);
+    }
+    return members;
+}
+
 // Map<userId, GuildMember> for the ids that are members of the server
 async function fetchMembers(guild, userIds) {
     if (!userIds.length) return new Map();
@@ -84,7 +99,7 @@ async function resolveNames(client, userIds, members) {
         let candidates = [];
         const member = members.get(userId);
         if (member) {
-            candidates = [member.displayName, member.user.username];
+            candidates = [memberName(member), member.user?.username];
         } else {
             const user = await client.users.fetch(userId).catch(() => null);
             if (user) candidates = [user.username];
@@ -121,7 +136,7 @@ async function graph(interaction) {
         const owned = await Promise.all(picked.map(id => history.hasWallet(guild.id, id)));
         userIds = picked.filter((_, i) => owned[i]);
         emptyPicks = picked.filter((_, i) => !owned[i]);
-        members = await fetchMembers(guild, picked);
+        members = pickedMembers(interaction, PICK_OPTIONS);
         if (!userIds.length) {
             const who = picked.length === 1 ? `*${escapeMarkdown(pickedUsers.get(picked[0]).displayName)}* has` : 'None of them has';
             return interaction.editReply({
@@ -187,8 +202,8 @@ async function purseHistory(interaction) {
 
     // only looks: unlike /wallet, never hands out a welcome purse
     const owned = await history.hasWallet(guild.id, user.id);
-    const members = owned ? await fetchMembers(guild, [user.id]) : new Map();
-    const name = members.get(user.id)?.displayName ?? user.displayName;
+    const member = interaction.options.getMember('user') ?? (self ? interaction.member : null);
+    const name = (member && memberName(member)) ?? user.displayName;
     const never = self
         ? `You've never held a single Smooch here, my friend. Finish a game first.`
         : `*${escapeMarkdown(name)}* has never held a single Smooch in this bazaar. Nothing to draw, my friend.`;
@@ -205,7 +220,7 @@ async function purseHistory(interaction) {
         .filter(([key]) => sums[key] !== 0)
         .map(([key, text]) => `${text} ${signedSmooches(sums[key])}`);
 
-    const owner = self ? 'Your' : `${name}'s`;
+    const owner = self ? 'Your' : `${escapeMarkdown(name)}'s`;
     let description;
     if (!found.rows.length) description = QUIET;
     else if (self) description = 'Every coin that passed through your purse, my friend.';
