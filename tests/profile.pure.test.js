@@ -19,10 +19,13 @@ function fullProfile(overrides = {}) {
         ]),
         global: { gamesPlayed: 112, gamesWon: 60, currentWinStreak: 2, longestGameName: 'twilight imperium', longestGameDuration: 15120 },
         extras: { totalSeconds: 147600, lastPlayedAt: new Date('2026-12-20'), lastGameName: 'catan' },
-        records: [{ label: 'Longest game', value: '4h 12m', gameName: 'twilight imperium' }],
+        records: [
+            { emoji: '🏛️', label: 'Longest game in the bazaar', value: '4h 12m', gameName: 'twilight imperium' },
+            { emoji: '🔥', label: 'Longest winning streak', value: '5 wins', gameName: 'catan' },
+        ],
         milestones: {
             reached: [100, 500, 1000, 2500].map(amount => ({ amount, label: `${amount} S`, reachedAt: new Date() })),
-            next: { amount: 5000, label: '5000 S', remaining: 2290 },
+            next: { amount: 5000, label: '5000 S', remaining: 2290, progress: 0.542 },
         },
         history: null,
         failed: [],
@@ -160,7 +163,7 @@ describe('profile: the embed', () => {
         const json = build(fullProfile());
         assert.deepEqual(names(json), [
             '💰 Purse', '📜 Lifetime', '💋 Betting', '🎲 Games here', '❤️ Favourite', '🕰️ In the bazaar',
-            '📊 Top games', '🏆 Records held', '🏅 Milestones', '🌍 Across all bazaars',
+            '📊 Top games', '🏆 Records in this server', '🏅 Milestones', '🌍 Across all bazaars',
         ]);
         assert.deepEqual(json.fields.map(f => f.inline), [true, true, true, true, true, true, false, false, false, false]);
         assert.equal(json.title, 'Ali\'s notebook: Henriette');
@@ -174,10 +177,10 @@ describe('profile: the embed', () => {
         assert.match(field(json, '📜 Lifetime').value, /Won on bets: \+900 S/);
         assert.match(field(json, '💋 Betting').value, /Best haul: 300 S/);
         assert.match(field(json, '🎲 Games here').value, /41h 0m at the tables/);
-        assert.match(field(json, '🎲 Games here').value, /Last: catan, <t:\d+:R>/);
+        assert.match(field(json, '🎲 Games here').value, /Last: Catan, <t:\d+:R>/);
         assert.equal(field(json, '❤️ Favourite').value, 'Catan\n24 played · 15 won');
         assert.match(field(json, '🕰️ In the bazaar').value, /^Joined <t:\d+:D>\nPurse opened <t:\d+:R>$/);
-        assert.equal(field(json, '🏆 Records held').value, 'Longest game: 4h 12m (twilight imperium)');
+        assert.equal(field(json, '🏆 Records in this server').value, '🏛️ Longest game in the bazaar: 4h 12m (Twilight imperium)\n🔥 Longest winning streak: 5 wins (Catan)');
         assert.equal(field(json, '🏅 Milestones').value, '100 S · 500 S · 1000 S · 2500 S\nNext: 5000 S (2290 S to go)');
         assert.equal(field(json, '🌍 Across all bazaars').value, '112 played · 60 won (54%) · win streak 2\nLongest game: 4h 12m (twilight imperium)');
     });
@@ -189,6 +192,12 @@ describe('profile: the embed', () => {
     test('no role colour: bazaar gold', () => {
         assert.equal(build(fullProfile(), { color: 0 }).color, e.ALI_GOLD);
     });
+
+    test('records: no emoji or game, and a game name with markdown in it', () => {
+        const json = build(fullProfile({ records: [{ label: 'Odd one', value: '3', gameName: null }, { label: 'Quickest game', value: '2m', gameName: 'snap_*fast*' }] }));
+        assert.equal(field(json, '🏆 Records in this server').value, 'Odd one: 3\nQuickest game: 2m (Snap\\_\\*fast\\*)');
+    });
+
 
     test('a newcomer: the "nothing yet" lines, nothing empty, no NaN', () => {
         const json = build(newcomer());
@@ -212,14 +221,14 @@ describe('profile: the embed', () => {
 
     test('siblings absent: no records or milestones', () => {
         const json = build(fullProfile({ records: null, milestones: null, extras: null }));
-        assert.equal(field(json, '🏆 Records held'), undefined);
+        assert.equal(field(json, '🏆 Records in this server'), undefined);
         assert.equal(field(json, '🏅 Milestones'), undefined);
         assert.doesNotMatch(field(json, '🎲 Games here').value, /at the tables|Last:/);
     });
 
     test('siblings present but nothing earned: their "none yet" lines', () => {
-        const json = build(fullProfile({ records: [], milestones: { reached: [], next: { amount: 100, label: '100 S', remaining: 40 } } }));
-        assert.equal(field(json, '🏆 Records held').value, 'None yet. Go break something, my friend.');
+        const json = build(fullProfile({ records: [], milestones: { reached: [], next: { amount: 100, label: '100 S', remaining: 40, progress: 0.6 } } }));
+        assert.equal(field(json, '🏆 Records in this server').value, 'None yet. Go break something, my friend.');
         assert.equal(field(json, '🏅 Milestones').value, 'None yet. Next: 100 S (40 S to go)');
     });
 
@@ -237,7 +246,7 @@ describe('profile: the embed', () => {
             rank: null,
             failed: ['wallet', 'bets', 'games'],
         }));
-        assert.deepEqual(names(json), ['🕰️ In the bazaar', '🏆 Records held', '🏅 Milestones', '🌍 Across all bazaars']);
+        assert.deepEqual(names(json), ['🕰️ In the bazaar', '🏆 Records in this server', '🏅 Milestones', '🌍 Across all bazaars']);
         assert.equal(json.description, 'Ah, my friend! Let me find your page...');
     });
 
@@ -272,7 +281,7 @@ describe('profile: the embed', () => {
         const records = Array.from({ length: 30 }, (_, i) => ({ label: `Record ${i} ${'x'.repeat(400)}`, value: 'y'.repeat(300), gameName: 'z'.repeat(200) }));
         const reached = Array.from({ length: 30 }, (_, i) => ({ amount: i, label: 'm'.repeat(300), reachedAt: new Date() }));
         const games = summarizeGames(Array.from({ length: 40 }, (_, i) => ({ gameName: `${'g'.repeat(250)}${i}`, played: 50 - i, won: 1 })));
-        const json = build(fullProfile({ records, games, milestones: { reached, next: { amount: 1, label: 'n'.repeat(300), remaining: 1 } } }));
+        const json = build(fullProfile({ records, games, milestones: { reached, next: { amount: 1, label: 'n'.repeat(300), remaining: 1, progress: 0 } } }));
         assert.ok(json.fields.length <= 25);
         for (const f of json.fields) assert.ok(f.value.length <= 1024, `${f.name}: ${f.value.length} characters`);
         assert.ok(e.embedLength(json) <= 6000, `${e.embedLength(json)} characters`);
