@@ -288,8 +288,14 @@ describe('reminders: /remind', { skip: dbSkip }, () => {
 
         test('cancel: creator and moderators only', async () => {
             assert.match(last(await press(`remind_cancel_${id}`, B)).content, /^nuh uh!/);
+            // Manage Messages in another channel doesn't count
+            await Reminder.updateOne({ _id: id }, { $set: { channelId: 'elsewhere' } });
+            const outsider = await press(`remind_cancel_${id}`, B, { memberPermissions: can(PermissionFlagsBits.ManageMessages) });
+            assert.match(last(outsider).content, /^nuh uh!/);
+            await Reminder.updateOne({ _id: id }, { $set: { channelId: 'chan1' } });
             const mod = await press(`remind_cancel_${id}`, B, { memberPermissions: can(PermissionFlagsBits.ManageMessages) });
             assert.match(last(mod).content, /Torn out of the notebook: \*\*buy milk\*\*/);
+            assert.equal((await Reminder.findById(id).lean()).cancelledBy, B);
             assert.deepEqual(mod.message.edits, [{ components: [] }]);
             assert.match(last(await press(`remind_cancel_${id}`, A)).content, /already torn out/);
             assert.match(last(await press(`remind_join_${id}`, B)).content, /already torn out/);

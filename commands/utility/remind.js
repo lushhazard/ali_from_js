@@ -541,7 +541,8 @@ async function answerButton(interaction) {
     // cancel
     const reminder = await reminders.findReminder(id);
     if (!reminder || reminder.status !== 'pending') return ephemeral(interaction, goneText(reminder));
-    if (!reminders.canCancel(reminder, userId, interaction.memberPermissions)) {
+    const where = { guildId: interaction.guildId, channelId: interaction.channelId };
+    if (!reminders.canCancel(reminder, userId, interaction.memberPermissions, where)) {
         return ephemeral(interaction, 'nuh uh! Only the one who set it (or a moderator) can tear that page out.');
     }
     const cancelled = await reminders.cancelReminder(id, userId);

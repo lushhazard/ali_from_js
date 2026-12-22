@@ -112,12 +112,20 @@ describe('reminders: canCancel', () => {
     const nobody = new PermissionsBitField();
 
     test('creator, others, moderators, DMs', () => {
-        assert.equal(r.canCancel(reminder(), A, nobody), true);
-        assert.equal(r.canCancel(reminder(), B, nobody), false);
-        assert.equal(r.canCancel(reminder(), B, null), false);
-        assert.equal(r.canCancel(reminder(), B, mod), true);
-        assert.equal(r.canCancel(reminder({ guildId: null }), B, mod), false);
+        const here = { guildId: 'g1', channelId: 'c1' };
+        assert.equal(r.canCancel(reminder(), A, nobody, here), true);
+        assert.equal(r.canCancel(reminder(), A, null), true);
+        assert.equal(r.canCancel(reminder(), B, nobody, here), false);
+        assert.equal(r.canCancel(reminder(), B, null, here), false);
+        assert.equal(r.canCancel(reminder(), B, mod, here), true);
+        assert.equal(r.canCancel(reminder({ guildId: null }), B, mod, { guildId: null, channelId: 'c1' }), false);
         assert.equal(r.canCancel(reminder({ guildId: null }), A, null), true);
+    });
+
+    test("a moderator elsewhere can't cancel", () => {
+        assert.equal(r.canCancel(reminder(), B, mod), false);
+        assert.equal(r.canCancel(reminder(), B, mod, { guildId: 'g2', channelId: 'c1' }), false);
+        assert.equal(r.canCancel(reminder(), B, mod, { guildId: 'g1', channelId: 'c2' }), false);
     });
 });
 
