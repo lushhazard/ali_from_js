@@ -101,6 +101,13 @@ describe('summarize', () => {
         assert.deepEqual(h.summarize(points), { start: 100, now: 80, change: -20, high: 140, low: 20 });
     });
 
+    test('counts the change from the balance before the period', () => {
+        const points = [{ t: daysAgo(5), balance: 50 }, { t: NOW, balance: 62 }];
+        // a purse that opened inside the period counts from 0, so its welcome purse is part of the change
+        assert.deepEqual(h.summarize(points, null), { start: 0, now: 62, change: 62, high: 62, low: 50 });
+        assert.equal(h.summarize(points, 40).change, 22);
+    });
+
     test('nothing to summarize', () => {
         assert.equal(h.summarize([]), null);
     });

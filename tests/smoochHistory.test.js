@@ -44,6 +44,7 @@ describe('smoochHistory', { skip: dbSkip }, () => {
     test('a 30-day series starts at the balance on day 30 and ends at the wallet', async () => {
         const [series] = await h.getBalanceSeries(G, ['old'], range30);
         assert.equal(series.userId, 'old');
+        assert.equal(series.start, 60);
         assert.deepEqual(series.points.map(p => p.balance), [60, 90, 75, 100, 100]);
         assert.equal(series.points[0].t.getTime(), range30.from.getTime());
         assert.equal(series.points.at(-1).t.getTime(), NOW.getTime());
@@ -55,6 +56,8 @@ describe('smoochHistory', { skip: dbSkip }, () => {
         const [series] = await h.getBalanceSeries(G, ['newbie'], range30);
         assert.deepEqual(series.points.map(p => p.balance), [50, 62, 62]);
         assert.equal(series.points[0].t.getTime(), daysAgo(10).getTime());
+        assert.equal(series.start, null);
+        assert.equal(h.summarize(series.points, series.start).change, 62);
     });
 
     test('rows without balanceAfter give the same series', async () => {

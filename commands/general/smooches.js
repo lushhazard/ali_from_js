@@ -159,7 +159,7 @@ async function graph(interaction) {
     const quiet = found.every(entry => !entry.rows.length);
     const lines = [quiet ? QUIET : `Here's how the purses of this bazaar have swelled and shrunk, my friend.`];
     for (const entry of found) {
-        const { now, change } = history.summarize(entry.points);
+        const { now, change } = history.summarize(entry.points, entry.start);
         lines.push(`**${escapeMarkdown(names.get(entry.userId).name)}** · ${formatSmooches(now)} (${signed(change)})`);
     }
     if (emptyPicks.length) {
@@ -198,7 +198,7 @@ async function purseHistory(interaction) {
     const [found] = await history.getBalanceSeries(guild.id, [user.id], range);
     if (!found) return interaction.editReply({ content: never, allowedMentions: { parse: [] } });
 
-    const { now, change, high, low } = history.summarize(found.points);
+    const { now, change, high, low } = history.summarize(found.points, found.start);
     const sums = history.sumByReason(found.rows);
     const sources = REASON_LINES
         .filter(([key]) => sums[key] !== 0)
