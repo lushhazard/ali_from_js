@@ -192,6 +192,36 @@ describe('milestones', { skip: dbSkip }, () => {
             assert.match(again.channel.sent[0].content, /also passed 100 S and 250 S/);
         });
 
+        test('a claim that was written but still failed is undone with the rest of its batch', async t => {
+            t.mock.method(console, 'error', () => {});
+            // call 1 claims the lead, calls 2-3 the others: break the lead once, then another
+            for (const failingCall of [1, 2]) {
+                await MilestoneReached.deleteMany({});
+                await Wallet.deleteMany({});
+                await s.getWallet(G, 'wf');
+                await s.credit(G, 'wf', 550, 'award');
+                const original = MilestoneReached.findOneAndUpdate;
+                let calls = 0;
+                const mock = t.mock.method(MilestoneReached, 'findOneAndUpdate', function (...args) {
+                    calls++;
+                    const query = original.apply(this, args);
+                    if (calls !== failingCall) return query;
+                    // Mongo applies it, but the answer never arrives
+                    return { lean: () => query.lean().then(() => { throw new Error('timed out'); }) };
+                });
+                const source = fakeSource();
+                await m.flushMilestones(source);
+                mock.mock.restore();
+                assert.equal(source.channel.sent.length, 0, `call ${failingCall}`);
+                assert.equal((await records({ announcedAt: null })).length, 3, `call ${failingCall}`);
+
+                const again = fakeSource();
+                await m.flushMilestones(again);
+                assert.equal(again.channel.sent.length, 1);
+                assert.match(again.channel.sent[0].content, /also passed 100 S and 250 S/);
+            }
+        });
+
         test('a batch whose lead another flush took is left to that flush', async () => {
             await s.getWallet(G, 'lead');
             await s.credit(G, 'lead', 550, 'award');
