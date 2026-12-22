@@ -7,11 +7,6 @@ const Watcher = require('./models/watcherSchema.js');
 const PendingApproval = require('./models/pendingApprovalSchema.js');
 const mongoose = require('mongoose');
 
-
-mongoose.connect(config.mongoURI, {
-}).then(() => console.log('Connected to MongoDB'))
-    .catch(err => console.error('MongoDB connection error:', err));
-
 // new client instance
 const client = new Client({
     intents: [
@@ -179,4 +174,17 @@ async function notifyUser(client, userId, message) {
 client.on(Events.Error, error => console.error('Discord client error:', error));
 process.on('unhandledRejection', error => console.error('Unhandled promise rejection:', error));
 
-client.login(config.token);
+// connect to MongoDB before going online: every command and the watchers need it.
+// If either step fails, exit non-zero so Docker or systemd can restart the bot.
+async function start() {
+    try {
+        await mongoose.connect(config.mongoURI);
+        console.log('Connected to MongoDB');
+        await client.login(config.token);
+    } catch (err) {
+        console.error('Startup failed:', err);
+        process.exit(1);
+    }
+}
+
+start();
