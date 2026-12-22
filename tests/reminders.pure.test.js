@@ -182,3 +182,52 @@ describe('reminders: nextDelay', () => {
         assert.ok(nextDelay(NOW, new Date(8.64e15), false) <= 2 ** 31 - 1);
     });
 });
+
+describe('reminders: discordAdapter', () => {
+    const client = ({ channel = null, user = null, fetchFails = false } = {}) => ({
+        channels: { fetch: async () => { if (fetchFails) throw Object.assign(new Error('Unknown Channel'), { code: 10003 }); return channel; } },
+        users: { fetch: async () => user },
+    });
+
+    test('a channel that is missing or not sendable is not_found, which is permanent', async () => {
+        for (const channel of [null, { isSendable: () => false, send: async () => assert.fail('sent') }, { send: async () => assert.fail('sent') }]) {
+            const adapter = r.discordAdapter(client({ channel }));
+            const err = await adapter.sendToChannel('c1', { content: 'x' }).catch(error => error);
+            assert.equal(err.code, 'not_found');
+            assert.equal(r.classifyError(err), 'permanent');
+        }
+    });
+
+    test('a missing user is not_found', async () => {
+        const err = await r.discordAdapter(client()).sendDM(A, { content: 'x' }).catch(error => error);
+        assert.equal(err.code, 'not_found');
+    });
+
+    test('sends go through', async () => {
+        const sent = [];
+        const adapter = r.discordAdapter(client({
+            channel: { isSendable: () => true, send: async payload => sent.push(['channel', payload]) },
+            user: { send: async payload => sent.push(['dm', payload]) },
+        }));
+        await adapter.sendToChannel('c1', { content: 'a' });
+        await adapter.sendDM(A, { content: 'b' });
+        assert.deepEqual(sent, [['channel', { content: 'a' }], ['dm', { content: 'b' }]]);
+    });
+
+    test('removeButtons edits the message, and never throws', async () => {
+        const edits = [];
+        await r.discordAdapter(client({ channel: { messages: { edit: async (id, payload) => edits.push([id, payload]) } } }))
+            .removeButtons('c1', 'm1');
+        assert.deepEqual(edits, [['m1', { components: [] }]]);
+
+        const log = console.error;
+        console.error = () => {};
+        try {
+            await r.discordAdapter(client({ fetchFails: true })).removeButtons('c1', 'm1');
+            await r.discordAdapter(client({ channel: { messages: { edit: async () => { throw new Error('Missing Access'); } } } })).removeButtons('c1', 'm1');
+            await r.discordAdapter(client()).removeButtons('c1', null);
+        } finally {
+            console.error = log;
+        }
+    });
+});
