@@ -1,4 +1,5 @@
 const { SlashCommandBuilder, PermissionFlagsBits, InteractionContextType, MessageFlags, ChannelType } = require('discord.js');
+const mongoose = require('mongoose');
 const GameLog = require('../../models/gameLogSchema');
 const respondWithGames = require('../../lib/gameAutocomplete');
 const {
@@ -203,15 +204,21 @@ async function handleVoid(interaction, subcommand) {
     const gameName = interaction.options.getString('game').toLowerCase();
     const entry = interaction.options.getString('entry');
     const reason = interaction.options.getString('reason');
+    const striking = subcommand === 'void';
+    const notFound = '-# error: I can\'t find that game in my notebook, my friend. Pick one from the list.';
+
+    // a cheap check first, so a wrong pick is refused privately instead of in front of the table
+    const exists = mongoose.isObjectIdOrHexString(entry) && await GameLog.exists({
+        _id: entry, guildId, gameName, voidedAt: striking ? null : { $ne: null },
+    });
+    if (!exists) return privately(interaction, notFound);
     await interaction.deferReply(); // public: the table should see that a game was struck
 
-    const striking = subcommand === 'void';
     const result = striking
         ? await voidLog(guildId, gameName, entry, interaction.user.id, reason)
         : await unvoidLog(guildId, gameName, entry);
-    if (!result.found) {
-        return interaction.editReply('-# error: I can\'t find that game in my notebook, my friend. Pick one from the list.');
-    }
+    // only when another admin got there in the meantime
+    if (!result.found) return interaction.editReply(notFound);
 
     const { timezone } = await getRecordsConfig(guildId);
     const { log } = result;

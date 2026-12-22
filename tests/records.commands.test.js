@@ -211,13 +211,22 @@ describe('record commands', { skip: dbSkip }, () => {
             await recordAdmin.execute(nothing);
             assert.match(nothing.sent[0].content, /No records changed\./);
 
-            const missing = fake({ sub: 'void', strings: { game: 'catan', entry: String(quick._id) } });
-            await recordAdmin.execute(missing);
-            assert.equal(missing.sent[0].content, '-# error: I can\'t find that game in my notebook, my friend. Pick one from the list.');
-
-            const garbage = fake({ sub: 'void', strings: { game: 'catan', entry: 'Nonsense typed by hand' } });
-            await recordAdmin.execute(garbage);
-            assert.match(garbage.sent[0].content, /^-# error: I can't find that game/);
+            // already voided, a typed-in id, the wrong game, and unvoiding one that isn't voided:
+            // all refused privately, before anything is deferred in public
+            const refusals = [
+                { sub: 'void', strings: { game: 'catan', entry: String(quick._id) } },
+                { sub: 'void', strings: { game: 'catan', entry: 'Nonsense typed by hand' } },
+                { sub: 'void', strings: { game: 'chess', entry: longest } },
+                { sub: 'unvoid', strings: { game: 'catan', entry: longest } },
+            ];
+            for (const options of refusals) {
+                const interaction = fake(options);
+                await recordAdmin.execute(interaction);
+                assert.equal(interaction.deferred, false, JSON.stringify(options));
+                assert.ok(isEphemeral(interaction.sent[0]), JSON.stringify(options));
+                assert.equal(interaction.sent[0].content, '-# error: I can\'t find that game in my notebook, my friend. Pick one from the list.');
+            }
+            assert.equal((await GameLog.findById(longest).lean()).voidedAt, null);
         });
     });
 });
