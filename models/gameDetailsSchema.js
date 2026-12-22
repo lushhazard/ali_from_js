@@ -1,5 +1,11 @@
 const { Schema, model } = require('mongoose');
 
+// admin-set award range in Smooches; null means Ali works it out from the game's history
+const smoochRangeSchema = new Schema({
+    min: { type: Number, required: true, min: 0 },
+    max: { type: Number, required: true, min: 0 },
+}, { _id: false });
+
 // Game Details Schema
 const gameDetailsSchema = new Schema({
     guildId: { type: String, required: true },
@@ -10,6 +16,7 @@ const gameDetailsSchema = new Schema({
     savedInfo: [{ type: String }],
     trackedAt: { type: Date, default: Date.now },
     gamesPlayed: { type: Number, default: 0 },
+    smoochRange: { type: smoochRangeSchema, default: null },
 });
 
 gameDetailsSchema.index({ guildId: 1 });

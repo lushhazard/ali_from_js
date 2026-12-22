@@ -16,6 +16,13 @@ const gameLogSchema = new Schema({
         }
     ],
     gameDuration: { type: Number, required: true }, // Duration of the game in seconds
+    awards: [
+        {
+            _id: false,
+            playerId: { type: String, required: true },
+            amount: { type: Number, required: true }, // Smooches paid for this game
+        }
+    ],
     timestamp: { type: Date, default: Date.now }, // Timestamp when the game ended
 });
 
