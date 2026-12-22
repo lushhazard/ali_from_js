@@ -3,6 +3,7 @@ const GameLog = require('../../models/gameLogSchema');
 const GameDetails = require('../../models/gameDetailsSchema');
 const getGameModel = require('../../models/scoreboardSchema');
 const User = require('../../models/userSchema');
+const { payAwards } = require('../../lib/smooches');
 
 
 module.exports = {
@@ -101,6 +102,8 @@ async function handleGameFinish(interaction, gameName, gameTimeSeconds) {
     let doneHandled = false;
     // userId -> display name, from the users Discord resolves for each select menu
     const playerNames = new Map();
+    // other bots can be picked in the menus; they play but don't get paid
+    const botIds = new Set();
 
     collector.on('collect', async (collectedInteraction) => {
         try {
@@ -113,7 +116,10 @@ async function handleGameFinish(interaction, gameName, gameTimeSeconds) {
                 });
             }
             if (customId === 'winners' || customId === 'losers') {
-                collectedInteraction.users.forEach(u => playerNames.set(u.id, u.displayName));
+                collectedInteraction.users.forEach(u => {
+                    playerNames.set(u.id, u.displayName);
+                    if (u.bot) botIds.add(u.id);
+                });
             }
             if (customId === 'winners') {
                 winners = values;
@@ -150,9 +156,10 @@ async function handleGameFinish(interaction, gameName, gameTimeSeconds) {
                 losers = losers.filter(playerId => !winners.includes(playerId));
 
                 await fillMissingNames([...winners, ...losers], playerNames, interaction.client);
-                await registerGameResults(winners, losers, interaction, gameName, gameTimeSeconds, playerNames);
+                const gameLogId = await registerGameResults(winners, losers, interaction, gameName, gameTimeSeconds, playerNames);
                 await updateScoreboard(winners, losers, interaction, gameName, gameTimeSeconds, playerNames);
                 await stopTimer(interaction.guild.id, gameName);
+                await awardSmooches(interaction.guild.id, gameName, gameLogId, winners, losers, botIds);
                 let completionMessage = await generateCompletionMessage(winners, losers);
 
                 // deferUpdate した後は editReply で本文を書き換える
@@ -182,6 +189,19 @@ async function stopTimer(guildId, gameName) {
         await GameDetails.updateOne({ guildId, gameName }, { $set: { currentlyActive: false } });
     } catch (error) {
         console.error(`Could not stop the timer for ${gameName} in ${guildId}:`, error);
+    }
+}
+
+// results come first, money second: a wallet failure must never lose the results
+async function awardSmooches(guildId, gameName, gameLogId, winners, losers, botIds) {
+    // without its log the game can't count towards the range or the cooldown, so pay nothing
+    if (!gameLogId) return null;
+    try {
+        const isHuman = playerId => !botIds.has(playerId);
+        return await payAwards(guildId, gameName, gameLogId, winners.filter(isHuman), losers.filter(isHuman));
+    } catch (error) {
+        console.error(`Could not award smooches for ${gameName} in ${guildId}:`, error);
+        return null;
     }
 }
 
@@ -220,8 +240,10 @@ async function registerGameResults(winners, losers, interaction, gameName, gameT
         });
         await gameLog.save();
         console.log(`Game results saved for ${gameName} in ${guildId}`);
+        return gameLog._id;
     } catch (error) {
         console.error('Error saving game results:', error);
+        return null;
     }
 }
 
