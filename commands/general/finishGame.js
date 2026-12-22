@@ -160,21 +160,26 @@ async function handleGameFinish(interaction, gameName, gameTimeSeconds, roundId)
                         flags: MessageFlags.Ephemeral
                     });
                 }
+                // Ali stands in for "nobody", so it never counts as a player, and a winner can't also lose
+                const botId = interaction.client.user.id;
+                const finalWinners = winners.filter(playerId => playerId !== botId);
+                const finalLosers = losers.filter(playerId => playerId !== botId && !finalWinners.includes(playerId));
+                if (!finalWinners.length && !finalLosers.length) {
+                    return collectedInteraction.reply({
+                        content: `My friend, a game with nobody in it? Ali can't write that down. Pick at least one real player.`,
+                        flags: MessageFlags.Ephemeral
+                    });
+                }
                 doneHandled = true;
                 await collectedInteraction.deferUpdate();
 
-                let botId = interaction.client.user.id;
-                losers = losers.filter(playerId => !(playerId === botId));
-                winners = winners.filter(playerId => !(playerId === interaction.client.user.id));
-                losers = losers.filter(playerId => !winners.includes(playerId));
-
-                await fillMissingNames([...winners, ...losers], playerNames, interaction.client);
-                const gameLogId = await registerGameResults(winners, losers, interaction, gameName, gameTimeSeconds, playerNames, roundId);
-                await updateScoreboard(winners, losers, interaction, gameName, gameTimeSeconds, playerNames);
+                await fillMissingNames([...finalWinners, ...finalLosers], playerNames, interaction.client);
+                const gameLogId = await registerGameResults(finalWinners, finalLosers, interaction, gameName, gameTimeSeconds, playerNames, roundId);
+                await updateScoreboard(finalWinners, finalLosers, interaction, gameName, gameTimeSeconds, playerNames);
                 await stopTimer(interaction.guild.id, gameName);
-                const awardResult = await awardSmooches(interaction.guild.id, gameName, gameLogId, winners, losers, botIds);
-                const betResult = await settleBets(interaction.guild.id, gameName, roundId, winners, losers);
-                let completionMessage = await generateCompletionMessage(winners, losers, awardResult);
+                const awardResult = await awardSmooches(interaction.guild.id, gameName, gameLogId, finalWinners, finalLosers, botIds);
+                const betResult = await settleBets(interaction.guild.id, gameName, roundId, finalWinners, finalLosers);
+                let completionMessage = await generateCompletionMessage(finalWinners, finalLosers, awardResult);
                 completionMessage += betNotes(betResult);
 
                 // deferUpdate した後は editReply で本文を書き換える
