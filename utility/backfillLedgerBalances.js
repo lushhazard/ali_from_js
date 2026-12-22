@@ -1,14 +1,15 @@
 // One-off: fills in balanceAfter on smooch ledger rows written before smooch graphs.
 // A dry run unless given --write. Only touches rows whose balanceAfter is null, so running it
 // again changes nothing. Reports every user whose ledger doesn't add up to their wallet: that
-// means rows were lost, and this script doesn't invent rows to cover them.
+// means rows were lost, and this script doesn't invent rows to cover them. Rows of concurrent
+// changes that landed slightly out of order aren't reported (see orderRows in lib/smoochHistory.js).
 //
 //   node utility/backfillLedgerBalances.js           (dry run)
 //   node utility/backfillLedgerBalances.js --write
 const mongoose = require('mongoose');
 const SmoochLedger = require('../models/smoochLedgerSchema');
 const Wallet = require('../models/walletSchema');
-const { fillBalances } = require('../lib/smoochHistory');
+const { fillBalances, ledgerBalance } = require('../lib/smoochHistory');
 
 // returns { users, rowsFilled, mismatches: [{ guildId, userId, ledger, wallet }] }
 async function backfill({ write = false, log = console.log } = {}) {
@@ -20,7 +21,7 @@ async function backfill({ write = false, log = console.log } = {}) {
 
     for (const { _id: { guildId, userId } } of pairs) {
         summary.users++;
-        const rows = await SmoochLedger.find({ guildId, userId }, { delta: 1, balanceAfter: 1 })
+        const rows = await SmoochLedger.find({ guildId, userId }, { delta: 1, balanceAfter: 1, timestamp: 1 })
             .sort({ timestamp: 1, _id: 1 })
             .lean();
         const filled = fillBalances(rows);
@@ -34,8 +35,8 @@ async function backfill({ write = false, log = console.log } = {}) {
             }
         }
 
-        const last = rows[rows.length - 1];
-        const ledger = last.balanceAfter ?? filled[filled.length - 1].balanceAfter;
+        // rows written moments apart can be slightly out of order; that's not a mismatch
+        const ledger = ledgerBalance(rows);
         const wallet = await Wallet.findOne({ guildId, userId }, { balance: 1 }).lean();
         if (wallet?.balance !== ledger) {
             summary.mismatches.push({ guildId, userId, ledger, wallet: wallet?.balance ?? null });
