@@ -1,5 +1,6 @@
 const { SlashCommandBuilder, InteractionContextType, MessageFlags, AttachmentBuilder, escapeMarkdown } = require('discord.js');
-const { getProfile, renderProfileChart } = require('../../lib/profile');
+// called through the module, so tests can replace them
+const profiles = require('../../lib/profile');
 const { buildProfileEmbed, PROFILE_IMAGE } = require('../../lib/profileEmbed');
 
 const ERROR_LINE = `-# error:\nMy notebook fell into the spice barrel... Ali apologizes, my friend. Try again in a moment.`;
@@ -41,12 +42,16 @@ module.exports = {
             // the queries (and later the graph) can take longer than Discord's 3 seconds
             await interaction.deferReply(hidden ? { flags: MessageFlags.Ephemeral } : {});
 
-            const profile = await getProfile(interaction.guild.id, user.id, { createWallet: self });
+            const profile = await profiles.getProfile(interaction.guild.id, user.id, { createWallet: self });
             if (profile.isEmpty) {
                 return await interaction.editReply(`I have no notes on *${escapeMarkdown(name)}* in this bazaar yet, my friend. Perhaps they're shy.`);
             }
 
-            const image = await renderProfileChart(profile.history, name);
+            // a graph that fails to draw only costs the image
+            const image = await profiles.renderProfileChart(profile.history, name).catch(error => {
+                console.error('profile: chart failed', error);
+                return null;
+            });
             const { embed } = buildProfileEmbed(profile, {
                 name,
                 avatarURL,
