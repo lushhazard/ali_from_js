@@ -88,6 +88,16 @@ describe('smooches: wallets and awards', { skip: dbSkip }, () => {
             const range = await s.getRange(G, 'long');
             assert.deepEqual([range.min, range.sampleSize], [10, 20]);
         });
+
+        test('a voided game is left out of the auto range', async () => {
+            await GameDetails.create({ guildId: G, gameName: 'voids' });
+            await logGame('voids', 30, ['a'], ['b'], 30);
+            const bogus = await logGame('voids', 600, ['a'], ['b'], 20);
+            assert.equal((await s.getRange(G, 'voids')).sampleSize, 2);
+            await GameLog.updateOne({ _id: bogus }, { $set: { voidedAt: new Date() } });
+            const range = await s.getRange(G, 'voids');
+            assert.deepEqual([range.min, range.sampleSize], [10, 1]);
+        });
     });
 
     describe('payAwards', () => {
@@ -121,6 +131,16 @@ describe('smooches: wallets and awards', { skip: dbSkip }, () => {
             await GameLog.updateOne({ _id: old }, { $set: { awards: [{ playerId: 'q1', amount: 4 }] } });
             const id = await logGame('go', 30, ['q1'], ['q2']);
             assert.deepEqual((await s.payAwards(G, 'go', id, ['q1'], ['q2'])).cooldown, []);
+        });
+
+        test('a voided game that paid out still counts for the cooldown', async () => {
+            await GameDetails.create({ guildId: G, gameName: 'struck', smoochRange: { min: 4, max: 4 } });
+            const old = await logGame('struck', 30, ['v1'], ['v2'], 2);
+            await GameLog.updateOne({ _id: old }, {
+                $set: { awards: [{ playerId: 'v1', amount: 4 }], voidedAt: new Date() },
+            });
+            const id = await logGame('struck', 30, ['v1'], ['v2']);
+            assert.deepEqual((await s.payAwards(G, 'struck', id, ['v1'], ['v2'])).cooldown, ['v1']);
         });
 
         test('nothing for a lone player or a game that pays 0', async () => {
