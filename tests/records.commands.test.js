@@ -229,4 +229,32 @@ describe('record commands', { skip: dbSkip }, () => {
             assert.equal((await GameLog.findById(longest).lean()).voidedAt, null);
         });
     });
+
+    describe('/records with a very long game name', () => {
+        const name = 'x'.repeat(3000);
+
+        test('a blank book still fits in a message', async () => {
+            const interaction = fake({ strings: { game: name } });
+            await records.execute(interaction);
+            assert.ok(interaction.sent[0].content.length <= 2000);
+            assert.match(interaction.sent[0].content, /^My record book for `x+/);
+        });
+
+        test('the title and description are cut to Discord\'s limits', async () => {
+            for (let i = 0; i < 3; i++) await logGame(name, 700, ['a'], ['b']); // the longest game, and the most played
+            await logGame(name, 650, ['a'], ['b']);
+
+            const interaction = fake({ strings: { game: name } });
+            await records.execute(interaction);
+            const embed = interaction.sent[0].embeds[0].data;
+            assert.equal(embed.title.length, 256);
+            assert.ok(embed.title.endsWith('…'));
+
+            const server = fake({});
+            await records.execute(server);
+            const serverEmbed = server.sent[0].embeds[0].data;
+            assert.ok(serverEmbed.description.length <= 4096);
+            assert.match(serverEmbed.description, /^🏛️ Longest game in the bazaar: \*\*11h 40m\*\* of `x+/);
+        });
+    });
 });

@@ -3,6 +3,12 @@ const respondWithGames = require('../../lib/gameAutocomplete');
 const { RECORD_TYPES, MIN_HISTORY, getRecords, formatDay, joinNames } = require('../../lib/records');
 
 const RECORD_COLOUR = 0xC9A227; // gold
+// Discord's limits. Game names can be as long as a slash option allows, so cut anything that holds one.
+const MAX_TITLE = 256;
+const MAX_DESCRIPTION = 4096;
+const MAX_MESSAGE = 2000;
+
+const cut = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
 // one line of the book: the value, who holds it and when
 function describeEntry({ type, record }, showGame) {
@@ -42,7 +48,7 @@ module.exports = {
             const book = await getRecords(guildId, gameName);
             if (!book.logCount) {
                 const blank = gameName ? `My record book for \`${gameName}\` is still blank` : 'My record book is still blank';
-                return interaction.editReply(`${blank}, my friend. Go play!`);
+                return interaction.editReply(cut(`${blank}, my friend. Go play!`, MAX_MESSAGE));
             }
 
             const lines = book.entries.map(entry => describeEntry(entry, gameName == null));
@@ -51,8 +57,8 @@ module.exports = {
             }
             const embed = new EmbedBuilder()
                 .setColor(RECORD_COLOUR)
-                .setTitle(gameName ? `📜 The record book: ${gameName}` : '📜 The record book of the bazaar')
-                .setDescription(lines.join('\n'));
+                .setTitle(cut(gameName ? `📜 The record book: ${gameName}` : '📜 The record book of the bazaar', MAX_TITLE))
+                .setDescription(cut(lines.join('\n'), MAX_DESCRIPTION));
             if (book.entries.some(entry => entry.warmingUp)) {
                 embed.setFooter({ text: `Records are announced once a game has been played ${MIN_HISTORY} times.` });
             }
