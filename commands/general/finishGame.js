@@ -100,6 +100,8 @@ async function handleGameFinish(interaction, gameName, gameTimeSeconds) {
     let winners = [];
     let losers = [];
     let doneHandled = false;
+    // userId -> display name, from the users Discord resolves for each select menu
+    const playerNames = new Map();
 
     collector.on('collect', async (collectedInteraction) => {
         try {
@@ -110,6 +112,9 @@ async function handleGameFinish(interaction, gameName, gameTimeSeconds) {
                     content: `-# Psst, my friend, don't meddle in other people's business. Go play a game or something.`,
                     flags: MessageFlags.Ephemeral
                 });
+            }
+            if (customId === 'winners' || customId === 'losers') {
+                collectedInteraction.users.forEach(u => playerNames.set(u.id, u.displayName));
             }
             if (customId === 'winners') {
                 winners = values;
@@ -145,8 +150,9 @@ async function handleGameFinish(interaction, gameName, gameTimeSeconds) {
                 winners = winners.filter(playerId => !(playerId === interaction.client.user.id));
                 losers = losers.filter(playerId => !winners.includes(playerId));
 
-                await registerGameResults(winners, losers, interaction, gameName, gameTimeSeconds);
-                await updateScoreboard(winners, losers, interaction, gameName, gameTimeSeconds);
+                await fillMissingNames([...winners, ...losers], playerNames, interaction.client);
+                await registerGameResults(winners, losers, interaction, gameName, gameTimeSeconds, playerNames);
+                await updateScoreboard(winners, losers, interaction, gameName, gameTimeSeconds, playerNames);
                 let completionMessage = await generateCompletionMessage(winners, losers);
 
                 // deferUpdate した後は editReply で本文を書き換える
@@ -170,28 +176,31 @@ async function handleGameFinish(interaction, gameName, gameTimeSeconds) {
     });
 }
 
-async function registerGameResults(winners, losers, interaction, gameName, gameTimeSeconds) {
+// the select menus should have given us every name; fetch any that are still missing
+async function fillMissingNames(playerIds, playerNames, client) {
+    for (const playerId of playerIds) {
+        if (playerNames.has(playerId)) continue;
+        try {
+            const user = await client.users.fetch(playerId);
+            playerNames.set(playerId, user.displayName);
+        } catch (error) {
+            console.error(`Could not fetch user ${playerId}:`, error.message);
+        }
+    }
+}
+
+async function registerGameResults(winners, losers, interaction, gameName, gameTimeSeconds, playerNames) {
     try {
         if (gameTimeSeconds == null) {
             throw new Error('Game duration is missing.');
         }
         const guildId = interaction.guild.id;
-        console.log(guildId);
-        // Fetch user details from Discord API (to get usernames)
-        const winnerDetails = winners.map(userId => {
-            const user = interaction.guild.members.cache.get(userId);
-            return {
-                playerId: String(userId),
-                playerName: user ? user.user.username : 'Unknown',
-            };
+        const toDetails = userId => ({
+            playerId: String(userId),
+            playerName: playerNames.get(userId) ?? 'Unknown',
         });
-        const loserDetails = losers.map(userId => {
-            const user = interaction.guild.members.cache.get(userId);
-            return {
-                playerId: String(userId),
-                playerName: user ? user.user.username : 'Unknown',
-            };
-        });
+        const winnerDetails = winners.map(toDetails);
+        const loserDetails = losers.map(toDetails);
         const gameLog = new GameLog({
             guildId,
             gameName,
@@ -208,7 +217,7 @@ async function registerGameResults(winners, losers, interaction, gameName, gameT
 }
 
 // update scoreboard and user stats
-async function updateScoreboard(winners, losers, interaction, gameName, gameTimeSeconds) {
+async function updateScoreboard(winners, losers, interaction, gameName, gameTimeSeconds, playerNames) {
     const allPlayers = [...winners, ...losers]; // Combine winners and losers into all players
 
     const guildId = interaction.guild.id;
@@ -216,10 +225,8 @@ async function updateScoreboard(winners, losers, interaction, gameName, gameTime
     const GameModel = getGameModel(guildId, gameName);
 
     for (const playerId of allPlayers) {
-
-        // 
-        const user = interaction.guild.members.cache.get(playerId);
-        const playerName = user ? user.user.displayName : 'Unknown';
+        // undefined if Discord couldn't tell us; then we keep whatever name we already had
+        const playerName = playerNames.get(playerId);
 
         // check if a scoreboard entry exists for this player in this game
         let playerStats = await GameModel.findOne({ playerId });
@@ -230,7 +237,7 @@ async function updateScoreboard(winners, losers, interaction, gameName, gameTime
             playerStats = new GameModel({
                 guildId,
                 playerId,
-                playerName,
+                playerName: playerName ?? 'Unknown',
                 gamesWon: 0,
                 gamesPlayed: 0,
             });
@@ -238,12 +245,14 @@ async function updateScoreboard(winners, losers, interaction, gameName, gameTime
         if (!userStats) {
             userStats = new User({
                 userId: playerId,
-                userName: playerName,
+                userName: playerName ?? 'Unknown',
             });
         }
 
-        playerStats.playerName = playerName;
-        userStats.userName = playerName;
+        if (playerName) {
+            playerStats.playerName = playerName;
+            userStats.userName = playerName;
+        }
 
         // Increment games played
         playerStats.gamesPlayed++;
