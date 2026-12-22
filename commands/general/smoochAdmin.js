@@ -51,11 +51,13 @@ module.exports = {
     },
     async execute(interaction) {
         const guildId = interaction.guild.id;
-        const gameName = interaction.options.getString('game').toLowerCase();
         const group = interaction.options.getSubcommandGroup();
         const subcommand = interaction.options.getSubcommand();
 
         try {
+            // every subcommand below this point is about one game
+            const gameName = interaction.options.getString('game').toLowerCase();
+
             if (group === 'range' && subcommand === 'set') {
                 const min = interaction.options.getInteger('min');
                 const max = interaction.options.getInteger('max');
