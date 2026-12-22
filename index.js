@@ -63,7 +63,7 @@ client.on(Events.InteractionCreate, async interaction => {
         try {
             await command.execute(interaction);
             // celebrate any milestone the command's Smooches reached, below its reply
-            if (interaction.inGuild()) await flushMilestones(interaction);
+            if (interaction.inGuild()) await flushMilestones(interaction, { userId: interaction.user.id });
         } catch (error) {
             console.error(error);
             try {

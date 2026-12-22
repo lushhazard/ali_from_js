@@ -279,6 +279,38 @@ describe('milestones', { skip: dbSkip }, () => {
         });
     });
 
+    describe('a flush for one member', () => {
+        test("takes that member's own celebrations", async () => {
+            await s.getWallet(G, 'me');
+            await s.credit(G, 'me', 60, 'award');
+            const source = fakeSource();
+            await m.flushMilestones(source, { userId: 'me' });
+            assert.equal(source.channel.sent.length, 1);
+        });
+
+        test("leaves someone else's fresh celebration to its own command", async () => {
+            await s.getWallet(G, 'other');
+            await s.credit(G, 'other', 60, 'award');
+            const mine = fakeSource();
+            await m.flushMilestones(mine, { userId: 'me' });
+            assert.equal(mine.channel.sent.length, 0);
+            const theirs = fakeSource();
+            await m.flushMilestones(theirs);
+            assert.match(theirs.channel.sent[0].content, /<@other>/);
+        });
+
+        test('takes anyone\'s celebration left over for more than 30 seconds', async () => {
+            await MilestoneReached.create({
+                guildId: G, userId: 'other', amount: 100, label: 'A Jingling Pouch',
+                reachedAt: new Date(Date.now() - 31 * 1000), balanceThen: 110, reason: 'award', batch: 'stray',
+            });
+            const source = fakeSource();
+            await m.flushMilestones(source, { userId: 'me' });
+            assert.equal(source.channel.sent.length, 1);
+            assert.match(source.channel.sent[0].content, /<@other>/);
+        });
+    });
+
     describe('where announcements go', () => {
         const owe = async userId => {
             await s.getWallet(G, userId);
