@@ -102,6 +102,18 @@ describe('reminders: absolute times', () => {
         assert.equal(dueMs('tomorrow 9:00', 'Asia/Tokyo', NOW + 4 * HOUR), Date.UTC(2027, 0, 7, 0, 0));
     });
 
+    test('"tomorrow" is by the calendar in the zone, around its midnight', () => {
+        const beforeMidnight = Date.UTC(2027, 0, 6, 4, 50); // 23:50 on the 5th in New York
+        const afterMidnight = Date.UTC(2027, 0, 6, 5, 10); // 00:10 on the 6th in New York
+        assert.equal(dueMs('tomorrow 9am', 'America/New_York', beforeMidnight), Date.UTC(2027, 0, 6, 14, 0));
+        assert.equal(dueMs('tomorrow 9am', 'America/New_York', afterMidnight), Date.UTC(2027, 0, 7, 14, 0));
+        assert.equal(dueMs('00:10', 'America/New_York', beforeMidnight), Date.UTC(2027, 0, 6, 5, 10));
+        // east of UTC: 23:50 on the 5th in Kolkata is 18:20Z
+        const kolkata = Date.UTC(2027, 0, 5, 18, 20);
+        assert.equal(dueMs('tomorrow 9am', 'Asia/Kolkata', kolkata), Date.UTC(2027, 0, 6, 3, 30));
+        assert.equal(dueMs('tomorrow 9am', 'Asia/Kolkata', kolkata + 20 * MIN), Date.UTC(2027, 0, 7, 3, 30));
+    });
+
     test('DST gaps move forward, ambiguous times take the first', () => {
         const ny = dueMs('2027-03-14 02:30', 'America/New_York');
         assert.equal(ny, Date.UTC(2027, 2, 14, 7, 30));
@@ -154,6 +166,18 @@ describe('reminders: timezones', () => {
         assert.deepEqual(t.normaliseTimeZone('UTC+0'), { zone: 'UTC' });
         assert.equal(t.normaliseTimeZone('Narnia/Cair_Paravel'), null);
         assert.equal(t.normaliseTimeZone('UTC+15'), null);
+        // Intl itself would take these
+        for (const zone of ['+20:00', '-23:59', '+14:30', '+20', '-2359']) {
+            assert.equal(t.normaliseTimeZone(zone), null, zone);
+        }
+        assert.deepEqual(t.normaliseTimeZone('+14:00'), { zone: '+14:00' });
+        assert.deepEqual(t.normaliseTimeZone('-12:00'), { zone: '-12:00' });
+        assert.deepEqual(t.normaliseTimeZone('US/Eastern'), { zone: 'America/New_York' });
+        // whatever normaliseTimeZone gives back is a zone the parser accepts
+        for (const input of ['europe/london', 'US/Eastern', 'Etc/GMT+12', 'UTC-12', 'utc+14', 'EST']) {
+            const result = t.normaliseTimeZone(input);
+            assert.ok(result && t.isValidZone(result.zone), input);
+        }
         assert.equal(t.normaliseTimeZone(''), null);
     });
 
