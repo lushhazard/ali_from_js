@@ -18,7 +18,8 @@ async function seed() {
         { guildId: G, userId: 'A', delta: -10, reason: 'bet_place', timestamp: at(1) },
         { guildId: G, userId: 'A', delta: 30, reason: 'award', timestamp: at(2) },
     ]);
-    // B: an old row was lost (wallet holds 20 more than the ledger), then new rows with balances
+    // B: an old row worth 20 was lost, then a new row that knows its balance. The old rows are
+    // anchored to it, so the gap shows up at the start of the purse
     await Wallet.create({ guildId: G, userId: 'B', balance: 85 });
     await Ledger.create([
         { guildId: G, userId: 'B', delta: 50, reason: 'welcome', timestamp: at(0) },
@@ -45,6 +46,7 @@ describe('backfillLedgerBalances', { skip: dbSkip }, () => {
         assert.equal(summary.users, 3);
         assert.equal(summary.rowsFilled, 6);
         assert.deepEqual(summary.mismatches, [{ guildId: G, userId: 'C', ledger: 50, wallet: 60 }]);
+        assert.deepEqual(summary.gaps, [{ guildId: G, userId: 'B', at: at(0), amount: 20 }]);
         assert.equal(await Ledger.countDocuments({ balanceAfter: null }), 6);
     });
 
@@ -52,14 +54,15 @@ describe('backfillLedgerBalances', { skip: dbSkip }, () => {
         const summary = await backfill({ write: true, log: quiet });
         assert.equal(summary.rowsFilled, 6);
         assert.deepEqual(await balances('A'), [50, 40, 70]);
-        assert.deepEqual(await balances('B'), [50, 55, 85]);
+        assert.deepEqual(await balances('B'), [70, 75, 85]);
         assert.deepEqual(await balances('C'), [50]);
         assert.equal(summary.mismatches.length, 1);
     });
 
-    test('running it again fills nothing and still reports the mismatch', async () => {
+    test('running it again fills nothing and still reports the gap and the mismatch', async () => {
         const summary = await backfill({ write: true, log: quiet });
         assert.equal(summary.rowsFilled, 0);
+        assert.deepEqual(summary.gaps.map(g => [g.userId, g.amount]), [['B', 20]]);
         assert.deepEqual(summary.mismatches.map(m => m.userId), ['C']);
     });
 });

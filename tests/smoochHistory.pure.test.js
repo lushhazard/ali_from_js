@@ -3,32 +3,58 @@ const { describe, test } = require('node:test');
 const assert = require('node:assert/strict');
 const h = require('../lib/smoochHistory');
 
-const row = (id, delta, balanceAfter = null) => ({ _id: id, delta, balanceAfter });
+const T0 = Date.UTC(2026, 0, 1);
+// one ledger row, minutes after T0
+const row = (id, delta, balanceAfter = null, minutes = 0) =>
+    ({ _id: id, delta, balanceAfter, timestamp: new Date(T0 + minutes * 60000) });
 
 describe('fillBalances', () => {
     test('an empty list fills nothing', () => {
-        assert.deepEqual(h.fillBalances([]), []);
+        assert.deepEqual(h.fillBalances([]), { filled: [], gaps: [], end: 0 });
     });
 
     test('runs the deltas from 0 when no row has a balance', () => {
-        assert.deepEqual(h.fillBalances([row('a', 50), row('b', -10), row('c', 30)]), [
-            { _id: 'a', balanceAfter: 50 },
-            { _id: 'b', balanceAfter: 40 },
-            { _id: 'c', balanceAfter: 70 },
-        ]);
+        assert.deepEqual(h.fillBalances([row('a', 50, null, 0), row('b', -10, null, 1), row('c', 30, null, 2)]), {
+            filled: [{ _id: 'a', balanceAfter: 50 }, { _id: 'b', balanceAfter: 40 }, { _id: 'c', balanceAfter: 70 }],
+            gaps: [],
+            end: 70,
+        });
     });
 
-    test('a known balance resets the running total', () => {
-        // the known 100 says a row was lost before it; the rows after it follow the 100
-        assert.deepEqual(h.fillBalances([row('a', 50), row('b', 10, 100), row('c', -20), row('d', 5)]), [
-            { _id: 'a', balanceAfter: 50 },
+    test('old rows are anchored backwards from the next known balance, and the gap is reported', () => {
+        // b knows it left 100, so it was applied to 90: a left 90 and started from 40, not 0
+        const result = h.fillBalances([row('a', 50, null, 0), row('b', 10, 100, 1), row('c', -20, null, 2), row('d', 5, null, 3)]);
+        assert.deepEqual(result.filled.sort((x, y) => x._id.localeCompare(y._id)), [
+            { _id: 'a', balanceAfter: 90 },
             { _id: 'c', balanceAfter: 80 },
             { _id: 'd', balanceAfter: 85 },
         ]);
+        assert.deepEqual(result.gaps, [{ at: new Date(T0), amount: 40 }]);
+        assert.equal(result.end, 85);
+    });
+
+    test('old rows that lead into a known row exactly have no gap', () => {
+        const result = h.fillBalances([row('a', 50, null, 0), row('b', 5, null, 1), row('c', 10, 65, 2)]);
+        assert.deepEqual(result.gaps, []);
+        assert.deepEqual(result.filled.map(f => f.balanceAfter).sort(), [50, 55]);
     });
 
     test('rows that are all filled already give nothing to do', () => {
-        assert.deepEqual(h.fillBalances([row('a', 50, 50), row('b', 10, 60)]), []);
+        assert.deepEqual(h.fillBalances([row('a', 50, 50, 0), row('b', 10, 60, 1)]), { filled: [], gaps: [], end: 60 });
+    });
+
+    test('a gap between two known rows is reported', () => {
+        assert.deepEqual(h.fillBalances([row('a', 50, 50, 0), row('b', 10, 80, 1)]).gaps, [{ at: new Date(T0 + 60000), amount: 20 }]);
+    });
+
+    test('a purse whose first known row did not start from 0', () => {
+        assert.deepEqual(h.fillBalances([row('a', 10, 60, 0)]).gaps, [{ at: new Date(T0), amount: 50 }]);
+    });
+
+    test('rows of a burst stored out of order are not a gap', () => {
+        const rows = [row('a', 50, 50, 0), row('b', 1, 51, 1), row('c', 1, 53, 1), row('d', 1, 52, 1)];
+        rows[3].timestamp = new Date(rows[3].timestamp.getTime() + 1);
+        assert.deepEqual(h.fillBalances(rows), { filled: [], gaps: [], end: 53 });
     });
 });
 
@@ -165,11 +191,10 @@ describe('orderRows', () => {
     });
 });
 
-describe('lastBalance and ledgerBalance', () => {
+describe('lastBalance', () => {
     test('a burst ending out of order still ends at the true balance', () => {
-        const rows = burst([[0, 50, 50], [60000, 1, 51], [60000, 1, 53], [60001, 1, 52]]);
-        assert.equal(h.lastBalance(rows.slice(1)), 53);
-        assert.equal(h.ledgerBalance(rows), 53);
+        const rows = burst([[60000, 1, 51], [60000, 1, 53], [60001, 1, 52]]);
+        assert.equal(h.lastBalance(rows), 53);
     });
 
     test('falls back to the latest row when the end is unclear', () => {
@@ -177,11 +202,6 @@ describe('lastBalance and ledgerBalance', () => {
         const rows = burst([[0, 5, 105], [0, -5, 100]]);
         assert.equal(h.lastBalance(rows), 100);
         assert.equal(h.lastBalance([]), null);
-    });
-
-    test('ledgerBalance adds up old rows', () => {
-        assert.equal(h.ledgerBalance(burst([[0, 50, null], [60000, -10, null]])), 40);
-        assert.equal(h.ledgerBalance([]), 0);
     });
 });
 

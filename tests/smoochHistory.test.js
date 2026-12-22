@@ -132,6 +132,9 @@ describe('smoochHistory: concurrent changes', { skip: dbSkip }, () => {
         const { backfill } = require('../utility/backfillLedgerBalances');
         const summary = await backfill({ log: () => {} });
         assert.deepEqual(summary.mismatches.filter(m => m.userId === 'swapped'), []);
+        // nor are the 20 concurrent credits above
+        assert.deepEqual(summary.gaps.filter(g => ['swapped', 'busy'].includes(g.userId)), []);
+        assert.deepEqual(summary.mismatches.filter(m => m.userId === 'busy'), []);
     });
 
     test('a purse without any ledger rows is drawn flat at its balance', async () => {
