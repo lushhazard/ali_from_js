@@ -64,11 +64,10 @@ module.exports = {
 
                 // additional logic for partner and background images
                 if (data.keywords.some(keyword => keyword.toLowerCase().includes('partner with'))) {
-                    const partnerQuery = encodeURIComponent(data.oracle_text.match(/Partner with (.*?)(?=\s|$)/)[1]);
-		    console.log(`partner with: ${partnerQuery}`)
-                    const partnerResponse = await axios.get(`https://api.scryfall.com/cards/search?q=${partnerQuery}`);
-                    const partnerImgUrl = cardImageUrl(partnerResponse.data.data[0]);
-                    const partnerImage = await loadImage(partnerImgUrl);
+                    const partnerName = partnerWithName(data);
+                    console.log(`partner with: ${partnerName}`);
+                    const partnerResponse = await axios.get('https://api.scryfall.com/cards/named', { params: { exact: partnerName } });
+                    const partnerImage = await loadImage(cardImageUrl(partnerResponse.data));
                     ctx.drawImage(partnerImage, cardw * x + smallwOffset, smallhOffset, smallw, smallh);
                 }
 		else if (data.keywords.some(keyword => keyword.toLowerCase().includes('partner'))) {
@@ -118,4 +117,12 @@ module.exports = {
 // front-face image for single- and double-faced cards (modal_dfc, transform, ...)
 function cardImageUrl(card) {
     return card?.image_uris?.normal ?? card?.card_faces?.[0]?.image_uris?.normal;
+}
+
+// "Partner with Pir, Imaginative Rascal (When this creature...)" -> "Pir, Imaginative Rascal"
+function partnerWithName(card) {
+    const oracleText = card.oracle_text ?? (card.card_faces ?? []).map(face => face.oracle_text ?? '').join('\n');
+    const match = oracleText.match(/Partner with ([^(\n]+)/);
+    if (!match) throw new Error(`No "Partner with" name found on ${card.name}`);
+    return match[1].trim();
 }
