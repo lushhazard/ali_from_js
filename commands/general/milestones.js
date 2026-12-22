@@ -24,7 +24,7 @@ function buildMilestonesEmbed(summary, { displayName, self, pings, balance }) {
         embed.setDescription(lines.join('\n'));
         if (summary.next) {
             embed.addFields({
-                name: `Next up: ${summary.next.label}`.slice(0, 256),
+                name: `Next up: ${escapeMarkdown(summary.next.label)}`.slice(0, 256),
                 value: `${progressBar(summary.progress)}  ${balance} / ${formatSmooches(summary.next.amount)} · ${formatSmooches(summary.next.remaining)} to go`,
             });
         } else {
