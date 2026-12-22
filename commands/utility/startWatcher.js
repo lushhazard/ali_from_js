@@ -2,7 +2,6 @@ const { MessageFlags, SlashCommandBuilder, AttachmentBuilder, EmbedBuilder, Acti
 const axios = require('axios');
 const { diffLines } = require('diff');
 const Watcher = require('../../models/watcherSchema.js');
-const fs = require('fs');
 const config = require('../../config.json');
 const crypto = require('node:crypto');
 
@@ -137,13 +136,6 @@ function startWatcher(client, doc) {
 
                 const filename = `diff-${safeUrl}-${Date.now()}.txt`;
 
-                const tmpDir = `./tmp/`;
-                if (!fs.existsSync(tmpDir)) {
-                    fs.mkdirSync(tmpDir, { recursive: true });
-                }
-                const outputPath = `${tmpDir}/${filename}.txt`;
-                fs.writeFileSync(outputPath, diffOutput, 'utf8');
-
                 let preview = diffOutput.length > 1800
                     ? diffOutput.slice(0, 1800) + '\n... (see attached file for full diff)'
                     : diffOutput;
@@ -159,7 +151,8 @@ function startWatcher(client, doc) {
                     await user.send(`Psst, Ali sees **${dbDoc.url}** has changed, but I can't put my finger on what. Take a look yourself, my friend.`);
                     return;
                 }
-                const attachment = new AttachmentBuilder(outputPath, { name: filename });
+                // attach straight from memory, so no diff files pile up in ./tmp
+                const attachment = new AttachmentBuilder(Buffer.from(diffOutput, 'utf8'), { name: filename });
 
                 await user.send({
                     content: `Psst, Ali sees **${dbDoc.url}** has changed!\nHere's the tea:\n` +
