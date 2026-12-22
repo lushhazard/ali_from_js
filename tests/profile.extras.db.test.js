@@ -1,18 +1,20 @@
-// /profile's sibling sections (game stats, records, milestones) against a real mongod
+// /profile's sibling sections (game stats, records, milestones, purse history) against a real mongod
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { dbSkip, connectTestDb, disconnectTestDb } = require('./helpers/db');
-const { getProfile } = require('../lib/profile');
+const { getProfile, loadHistory, HISTORY_DAYS } = require('../lib/profile');
 const { credit, debit } = require('../lib/smooches');
 const Wallet = require('../models/walletSchema');
 const GameLog = require('../models/gameLogSchema');
 const GuildConfig = require('../models/guildConfigSchema');
 const MilestoneReached = require('../models/milestoneReachedSchema');
+const SmoochLedger = require('../models/smoochLedgerSchema');
 
 const G1 = 'guild1'; // games and Ali's default milestones
 const G2 = 'guild2'; // milestones switched off
 const G3 = 'guild3'; // a milestone the welcome purse reaches
 const U = 'user1';
+const DAY = 24 * 60 * 60 * 1000;
 
 function logGame(guildId, gameName, minutes, winners, losers, timestamp) {
     return GameLog.create({
@@ -98,16 +100,38 @@ describe('profile: sibling sections', { skip: dbSkip }, () => {
         const profile = await getProfile(G3, 'peeked');
         assert.equal(profile.wallet, null);
         assert.deepEqual(profile.milestones, { reached: [], next: { amount: 25, label: 'Pocket Change', remaining: 25, progress: 0 } });
+        assert.equal(profile.history, null);
         assert.equal(await Wallet.countDocuments({ userId: 'peeked' }), 0);
+    });
+
+    test('purse history: the last 30 days, ending at the live balance', async () => {
+        const now = new Date();
+        const history = await loadHistory(G1, U, now);
+        assert.equal(history.to.getTime(), now.getTime());
+        assert.equal(history.to - history.from, HISTORY_DAYS * DAY);
+        assert.deepEqual(history.points.map(point => point.balance), [50, 150, 120, 120]);
+        for (const point of history.points) assert.ok(point.t instanceof Date);
+        assert.deepEqual((await getProfile(G1, U)).history.points.map(point => point.balance), [50, 150, 120, 120]);
+    });
+
+    test('purse history: a line that never moved is not worth a graph', async () => {
+        // the welcome purse alone
+        assert.equal((await getProfile(G3, 'newcomer')).history, null);
+        // a purse from before the window, with nothing since
+        await Wallet.create({ guildId: G1, userId: 'old', balance: 70 });
+        await SmoochLedger.create({ guildId: G1, userId: 'old', delta: 70, reason: 'admin', balanceAfter: 70, timestamp: new Date(Date.now() - 60 * DAY) });
+        assert.equal((await getProfile(G1, 'old')).history, null);
     });
 
     test('a failing sibling only drops its own section', async t => {
         t.mock.method(GameLog, 'find', () => { throw new Error('logs down'); });
+        t.mock.method(Wallet, 'find', () => { throw new Error('history down'); }); // only getBalanceSeries uses it
         t.mock.method(console, 'error', () => {});
         const profile = await getProfile(G1, U);
-        assert.deepEqual(profile.failed.sort(), ['extras', 'records']);
+        assert.deepEqual(profile.failed.sort(), ['extras', 'history', 'records']);
         assert.equal(profile.extras, null);
         assert.equal(profile.records, null);
+        assert.equal(profile.history, null);
         assert.equal(profile.wallet.balance, 120);
         assert.ok(profile.milestones);
         assert.equal(profile.isEmpty, false);
