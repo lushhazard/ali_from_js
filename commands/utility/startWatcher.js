@@ -99,11 +99,10 @@ async function getWebsite(targetUrl) {
     return { content, hash };
 }
 
-function startWatcher(client, doc, initialContent) {
+function startWatcher(client, doc) {
     const key = `${doc.userId}:${doc.url}`;
     if (activeWatchers.has(key)) return;
 
-    let lastContent = initialContent;
     const intervalMs = clampIntervalHours(doc) * 60 * 60 * 1000;
 
     const handle = setInterval(async () => {
@@ -118,7 +117,8 @@ function startWatcher(client, doc, initialContent) {
             }
 
             if (newHash !== dbDoc.contentHash) {
-                const changes = diffLines(lastContent, newContent);
+                // diff against the page we saved, not one fetched at startup
+                const changes = diffLines(dbDoc.lastContent ?? '', newContent);
                 let diffOutput = '';
 
                 for (const part of changes) {
@@ -149,11 +149,16 @@ function startWatcher(client, doc, initialContent) {
                     : diffOutput;
 
                 dbDoc.contentHash = newHash;
+                dbDoc.lastContent = newContent;
                 dbDoc.lastChecked = new Date();
                 await dbDoc.save();
-                lastContent = newContent;
 
                 const user = await client.users.fetch(dbDoc.userId);
+                if (diffOutput.trim() === '') {
+                    // e.g. a watcher saved before we kept lastContent, or a whitespace-only change
+                    await user.send(`Psst, Ali sees **${dbDoc.url}** has changed, but I can't put my finger on what. Take a look yourself, my friend.`);
+                    return;
+                }
                 const attachment = new AttachmentBuilder(outputPath, { name: filename });
 
                 await user.send({
@@ -215,8 +220,14 @@ module.exports.initWatchers = async (client) => {
 
     for (const doc of docs) {
         try {
-            const { content } = await getWebsite(doc.url);
-            startWatcher(client, doc, content);
+            if (doc.lastContent == null) {
+                // saved before lastContent existed: keep the current page as the baseline,
+                // but leave contentHash alone so a change made while we were down is still reported
+                const { content } = await getWebsite(doc.url);
+                doc.lastContent = content;
+                await doc.save();
+            }
+            startWatcher(client, doc);
         } catch (err) {
             console.error(`Failed to restore watcher for ${doc.url}:`, err.message);
         }
