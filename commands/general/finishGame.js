@@ -3,6 +3,7 @@ const GameLog = require('../../models/gameLogSchema');
 const GameDetails = require('../../models/gameDetailsSchema');
 const getGameModel = require('../../models/scoreboardSchema');
 const User = require('../../models/userSchema');
+const { payAwards, formatSmooches } = require('../../lib/smooches');
 
 
 module.exports = {
@@ -101,6 +102,8 @@ async function handleGameFinish(interaction, gameName, gameTimeSeconds) {
     let doneHandled = false;
     // userId -> display name, from the users Discord resolves for each select menu
     const playerNames = new Map();
+    // other bots can be picked in the menus; they play but don't get paid
+    const botIds = new Set();
 
     collector.on('collect', async (collectedInteraction) => {
         try {
@@ -113,7 +116,10 @@ async function handleGameFinish(interaction, gameName, gameTimeSeconds) {
                 });
             }
             if (customId === 'winners' || customId === 'losers') {
-                collectedInteraction.users.forEach(u => playerNames.set(u.id, u.displayName));
+                collectedInteraction.users.forEach(u => {
+                    playerNames.set(u.id, u.displayName);
+                    if (u.bot) botIds.add(u.id);
+                });
             }
             if (customId === 'winners') {
                 winners = values;
@@ -150,10 +156,11 @@ async function handleGameFinish(interaction, gameName, gameTimeSeconds) {
                 losers = losers.filter(playerId => !winners.includes(playerId));
 
                 await fillMissingNames([...winners, ...losers], playerNames, interaction.client);
-                await registerGameResults(winners, losers, interaction, gameName, gameTimeSeconds, playerNames);
+                const gameLogId = await registerGameResults(winners, losers, interaction, gameName, gameTimeSeconds, playerNames);
                 await updateScoreboard(winners, losers, interaction, gameName, gameTimeSeconds, playerNames);
                 await stopTimer(interaction.guild.id, gameName);
-                let completionMessage = await generateCompletionMessage(winners, losers);
+                const awardResult = await awardSmooches(interaction.guild.id, gameName, gameLogId, winners, losers, botIds);
+                let completionMessage = await generateCompletionMessage(winners, losers, awardResult);
 
                 // deferUpdate した後は editReply で本文を書き換える
                 await collectedInteraction.editReply({
@@ -182,6 +189,19 @@ async function stopTimer(guildId, gameName) {
         await GameDetails.updateOne({ guildId, gameName }, { $set: { currentlyActive: false } });
     } catch (error) {
         console.error(`Could not stop the timer for ${gameName} in ${guildId}:`, error);
+    }
+}
+
+// results come first, money second: a wallet failure must never lose the results
+async function awardSmooches(guildId, gameName, gameLogId, winners, losers, botIds) {
+    // without its log the game can't count towards the range or the cooldown, so pay nothing
+    if (!gameLogId) return null;
+    try {
+        const isHuman = playerId => !botIds.has(playerId);
+        return await payAwards(guildId, gameName, gameLogId, winners.filter(isHuman), losers.filter(isHuman));
+    } catch (error) {
+        console.error(`Could not award smooches for ${gameName} in ${guildId}:`, error);
+        return null;
     }
 }
 
@@ -220,8 +240,10 @@ async function registerGameResults(winners, losers, interaction, gameName, gameT
         });
         await gameLog.save();
         console.log(`Game results saved for ${gameName} in ${guildId}`);
+        return gameLog._id;
     } catch (error) {
         console.error('Error saving game results:', error);
+        return null;
     }
 }
 
@@ -291,16 +313,20 @@ async function updateScoreboard(winners, losers, interaction, gameName, gameTime
     console.log('Scoreboard updated!');
 }
 
-async function generateCompletionMessage(winners, losers) {
+async function generateCompletionMessage(winners, losers, awardResult) {
     console.log(`
 generating completion message:\n
 win ${winners} length ${winners.length}
 \nlose ${losers} length ${losers.length}
 `)
+    const paid = new Map((awardResult?.awards ?? []).map(award => [award.playerId, award.amount]));
+    const mention = playerId => paid.has(playerId)
+        ? `<@${playerId}> (+${formatSmooches(paid.get(playerId))})`
+        : `<@${playerId}>`;
     let compMessage = `
 I've written down the results!\n
-🏆 **Winners:** ${winners.map(v => `<@${v}>`).join(', ')}\n
-<:WAJAJA:1193956228242620606> **Losers:** ${losers.map(l => `<@${l}>`).join(', ')}
+🏆 **Winners:** ${winners.map(mention).join(', ')}\n
+<:WAJAJA:1193956228242620606> **Losers:** ${losers.map(mention).join(', ')}
 `;
     if (winners.length == 0) {
         let regex = /Winners:.*/i;
@@ -314,6 +340,21 @@ I've written down the results!\n
     } else if (losers.length == 1) {
         compMessage = compMessage.replace("Losers", "Loser");
     }
-    return compMessage;
+    return compMessage + smoochNotes(winners, losers, awardResult);
+}
+
+// small print under the results about anyone who wasn't paid
+function smoochNotes(winners, losers, awardResult) {
+    if (!awardResult) {
+        return '-# error: my purse got stuck, so no Smooches were handed out this time. Ali apologizes.\n';
+    }
+    if (awardResult.skipped === 'players' && winners.length + losers.length === 1) {
+        return '-# No Smooches for playing alone, my friend. Find some company!\n';
+    }
+    if (awardResult.cooldown.length) {
+        const names = awardResult.cooldown.map(playerId => `<@${playerId}>`).join(', ');
+        return `-# ${names}: no Smooches this time, my friend. You were only just paid for this game. Even Ali needs a break.\n`;
+    }
+    return '';
 }
 

@@ -1,0 +1,16 @@
+const { Schema, model } = require('mongoose');
+
+// one purse of Smooches per user per server
+const walletSchema = new Schema({
+    guildId: { type: String, required: true },
+    userId: { type: String, required: true },
+    balance: { type: Number, default: 0, min: 0 },
+    totalAwarded: { type: Number, default: 0 }, // earned from finished games
+    totalBetWon: { type: Number, default: 0 }, // paid out on winning bets
+    totalBetLost: { type: Number, default: 0 }, // stakes lost on losing bets
+    createdAt: { type: Date, default: Date.now },
+});
+
+walletSchema.index({ guildId: 1, userId: 1 }, { unique: true });
+
+module.exports = model('Wallet', walletSchema);
