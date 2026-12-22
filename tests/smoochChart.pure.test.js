@@ -53,6 +53,24 @@ describe('timeTicks', () => {
         for (const tick of ticks) assert.deepEqual([tick.getUTCDate(), tick.getUTCHours()], [1, 0]);
     });
 
+    test('decades: multi-year steps on January 1st', () => {
+        const { unit, ticks } = c.timeTicks(new Date(NOW - 20 * 365.25 * DAY), NOW);
+        assert.match(unit, /^\d+y$/);
+        assert.ok(ticks.length >= 2 && ticks.length <= 6, `${ticks.length}`);
+        for (const tick of ticks) assert.deepEqual([tick.getUTCMonth(), tick.getUTCDate()], [0, 1]);
+        assert.equal(c.formatTime(ticks[0], unit), String(ticks[0].getUTCFullYear()));
+    });
+
+    test('never more ticks than asked for, even past the coarsest step', () => {
+        for (const years of [8, 17, 20, 50, 1000]) {
+            for (let target = 1; target <= 12; target++) {
+                const { ticks } = c.timeTicks(new Date(NOW - years * 365.25 * DAY), NOW, target);
+                assert.ok(ticks.length <= target, `${years} years / ${target}: ${ticks.length}`);
+            }
+        }
+        assert.ok(c.timeTicks(new Date(NOW - 1000 * 365.25 * DAY), NOW, 0).ticks.length <= 1);
+    });
+
     test('never more ticks than asked for, when a step allows it', () => {
         for (const days of [1, 7, 30, 90, 365]) {
             for (const target of [2, 3, 6, 12]) {

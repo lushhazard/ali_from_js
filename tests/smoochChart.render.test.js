@@ -51,6 +51,27 @@ describe('renderBalanceChart', { skip: canvasSkip }, () => {
         assert.deepEqual(pngSize(timed({ series, from, to })), [1000, 560]);
     });
 
+    // these used to hang: the x-tick loop never ended once even yearly ticks didn't fit
+    test('20 and 50 years, with a legend and compact', () => {
+        for (const years of [20, 50]) {
+            const start = new Date(to - years * 365.25 * DAY);
+            const series = Array.from({ length: 8 }, (_, s) => ({
+                label: `vikingthedev${s}`,
+                points: [{ t: start, balance: 50 }, { t: to, balance: 3000 + s }],
+            }));
+            assert.deepEqual(pngSize(timed({ series, from: start, to })), [1000, 560]);
+            assert.deepEqual(pngSize(timed({ series: series.slice(0, 1), from: start, to, compact: true })), [800, 300]);
+        }
+    });
+
+    test('a series of 200 000 points', () => {
+        const points = Array.from({ length: 200000 }, (_, i) => ({
+            t: new Date(from.getTime() + i * 30 * DAY / 200000),
+            balance: i % 1000,
+        }));
+        assert.deepEqual(pngSize(timed({ series: [{ label: 'busy', points }], from, to })), [1000, 560]);
+    });
+
     test('a tiny range and huge balances', () => {
         const series = [{ label: 'whale', points: [{ t: new Date(to - 1000), balance: 123456789 }, { t: to, balance: 123456789 }] }];
         assert.deepEqual(pngSize(timed({ series, from: new Date(to - 60 * 60 * 1000), to })), [1000, 560]);
