@@ -3,7 +3,7 @@ const {
     ActionRowBuilder, ButtonBuilder, ButtonStyle,
 } = require('discord.js');
 const reminders = require('../../lib/reminders');
-const { parseWhen, isValidZone } = require('../../lib/reminderTime');
+const { parseWhen, isValidZone, formatDuration } = require('../../lib/reminderTime');
 const { wake } = require('../../lib/reminderScheduler');
 const UserPrefs = require('../../models/userPrefsSchema');
 
@@ -64,12 +64,32 @@ module.exports = {
                         .setDescription('Mention the people (and at most one role) to remind. You are included.')
                         .setMaxLength(1000)
                         .setRequired(true)))
+        .addSubcommand(subcommand =>
+            subcommand
+                .setName('list')
+                .setDescription("See your page in Ali's notebook"))
+        .addSubcommand(subcommand =>
+            subcommand
+                .setName('cancel')
+                .setDescription('Tear one of your reminders out of the notebook')
+                .addStringOption(option =>
+                    option.setName('reminder')
+                        .setDescription('Which one')
+                        .setAutocomplete(true)
+                        .setRequired(true)))
         .setContexts(InteractionContextType.Guild, InteractionContextType.BotDM),
+    async autocomplete(interaction) {
+        const focused = interaction.options.getFocused(true);
+        if (focused.name === 'reminder') return autocompleteReminders(interaction, focused.value);
+        return interaction.respond([]);
+    },
     async execute(interaction) {
         try {
             const subcommand = interaction.options.getSubcommand();
             if (subcommand === 'me') return await remindMe(interaction);
             if (subcommand === 'group') return await remindGroup(interaction);
+            if (subcommand === 'list') return await list(interaction);
+            if (subcommand === 'cancel') return await cancel(interaction);
         } catch (error) {
             console.error(error);
             const content = '-# error:\nAli dropped her notebook... try again in a moment, my friend.';
@@ -323,4 +343,112 @@ async function remindGroup(interaction) {
     if (when.note) content += `\n${when.note}`;
 
     await confirm(interaction, reminder, { content, components: buttonsFor(reminder, { leave: true }) });
+}
+
+// ---- /remind list ----
+
+const LIST_LIMIT = 1900; // leaves room for the "…and N more" line under Discord's 2000
+
+function describeCreated(reminder) {
+    if (reminders.isPersonal(reminder)) return reminder.delivery === 'dm' ? ' (private)' : '';
+    const others = reminder.targets.filter(id => id !== reminder.creatorId).length;
+    const people = reminder.targets.includes(reminder.creatorId)
+        ? (others ? `you + ${others}` : 'you')
+        : `${reminder.targets.length} ${reminder.targets.length === 1 ? 'person' : 'people'}`;
+    return ` (${[...(reminder.targets.length ? [people] : []), ...(reminder.roleId ? [`<@&${reminder.roleId}>`] : [])].join(', ')})`;
+}
+
+function failureReason(reminder) {
+    return reminder.delivery === 'dm' ? 'your DMs were shut' : "Ali couldn't reach the channel or anyone's DMs";
+}
+
+async function list(interaction) {
+    const { created, on, failed } = await reminders.listForUser(interaction.user.id, interaction.guildId ?? null);
+    if (!created.length && !on.length && !failed.length) {
+        return interaction.reply({
+            content: 'Your page in my notebook is blank, my friend. Try `/remind me`.',
+            flags: MessageFlags.Ephemeral,
+        });
+    }
+
+    const sections = [];
+    if (created.length) {
+        sections.push({ title: "📒 Ali's notebook, your page:", lines: created.map((reminder, i) =>
+            `${i + 1}. <t:${seconds(reminder.dueAt)}:R> · ${shortText(reminder.message, 80)}${describeCreated(reminder)}`) });
+    } else {
+        sections.push({ title: "📒 Ali's notebook: nothing of your own waiting.", lines: [] });
+    }
+    if (on.length) {
+        sections.push({ title: "You're also on:", lines: on.map(reminder =>
+            `- <t:${seconds(reminder.dueAt)}:R> · ${shortText(reminder.message, 80)} (from <@${reminder.creatorId}>)`) });
+    }
+    if (failed.length) {
+        sections.push({ title: "-# Couldn't deliver:", lines: failed.map(reminder =>
+            `-# - <t:${seconds(reminder.dueAt)}:R> · ${shortText(reminder.message, 80)} (${failureReason(reminder)})`) });
+    }
+
+    // fill up to the limit, then count what didn't fit
+    const out = [];
+    let length = 0;
+    let hidden = 0;
+    for (const section of sections) {
+        for (const line of [section.title, ...section.lines]) {
+            if (hidden || length + line.length + 1 > LIST_LIMIT) {
+                if (line !== section.title) hidden++;
+                continue;
+            }
+            out.push(line);
+            length += line.length + 1;
+        }
+    }
+    if (hidden) out.push(`-# …and ${hidden} more`);
+
+    return interaction.reply({ content: out.join('\n'), flags: MessageFlags.Ephemeral, allowedMentions: noPings });
+}
+
+// ---- /remind cancel ----
+
+async function autocompleteReminders(interaction, typed) {
+    const needle = String(typed ?? '').toLowerCase();
+    const now = Date.now();
+    const pending = await reminders.pendingCreatedBy(interaction.user.id);
+    const choices = pending
+        .filter(reminder => reminder.message.toLowerCase().includes(needle))
+        .slice(0, 25)
+        .map(reminder => ({
+            name: shortText(`in ${formatDuration(new Date(reminder.dueAt).getTime() - now)} · ${reminder.message}`, 100),
+            value: String(reminder._id),
+        }));
+    await interaction.respond(choices);
+}
+
+const NOT_YOURS = "Ali can't find that reminder in your pages. Pick one from the list, my friend.";
+
+function goneText(reminder) {
+    if (reminder?.status === 'cancelled') return 'That page was already torn out, my friend.';
+    return 'That reminder has already rung, my friend.';
+}
+
+// take the buttons off a confirmation; best effort
+function removeButtons(interaction, reminder) {
+    return reminders.discordAdapter(interaction.client).removeButtons(reminder.channelId, reminder.messageId);
+}
+
+async function cancel(interaction) {
+    const id = interaction.options.getString('reminder', true);
+    const reminder = /^[a-f\d]{24}$/i.test(id) ? await reminders.findReminder(id) : null;
+    if (!reminder || reminder.creatorId !== interaction.user.id) return refuse(interaction, NOT_YOURS);
+
+    const cancelled = reminder.status === 'pending'
+        ? await reminders.cancelReminder(reminder._id, interaction.user.id)
+        : null;
+    if (!cancelled) {
+        return interaction.reply({ content: goneText(await reminders.findReminder(id)), flags: MessageFlags.Ephemeral });
+    }
+    await interaction.reply({
+        content: `Torn out of the notebook: **${shortText(reminder.message, 200)}**.`,
+        flags: MessageFlags.Ephemeral,
+        allowedMentions: noPings,
+    });
+    await removeButtons(interaction, cancelled);
 }
