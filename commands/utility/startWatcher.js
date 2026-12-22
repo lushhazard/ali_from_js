@@ -9,6 +9,9 @@ const crypto = require('node:crypto');
 const activeWatchers = new Map(); // memory cache: url+userId → interval handle
 
 const WATCH_INTERVAL_DEFAULT = 24; // hours
+const WATCH_INTERVAL_MIN = 1; // hours
+// setInterval treats delays above 2^31-1 ms (about 596.5 hours) as 1 ms
+const WATCH_INTERVAL_MAX = 596; // hours
 
 module.exports = {
     data: new SlashCommandBuilder()
@@ -23,7 +26,9 @@ module.exports = {
         .addIntegerOption(option =>
             option
                 .setName('interval')
-                .setDescription('How often to check (in hours, default every 24 hours)')
+                .setDescription('How often to check (in hours, 1-596, default every 24 hours)')
+                .setMinValue(WATCH_INTERVAL_MIN)
+                .setMaxValue(WATCH_INTERVAL_MAX)
                 .setRequired(false)
         ),
 
