@@ -58,10 +58,8 @@ module.exports = {
             });
         }
         // if time is already available, proceed with the game results
+        // the timer is stopped on Done, so an abandoned menu leaves it running
         await handleGameFinish(interaction, gameName, gameTimeSeconds);
-
-        gameDetails.currentlyActive = false;
-        await gameDetails.save();
     },
 };
 
@@ -154,6 +152,7 @@ async function handleGameFinish(interaction, gameName, gameTimeSeconds) {
                 await fillMissingNames([...winners, ...losers], playerNames, interaction.client);
                 await registerGameResults(winners, losers, interaction, gameName, gameTimeSeconds, playerNames);
                 await updateScoreboard(winners, losers, interaction, gameName, gameTimeSeconds, playerNames);
+                await stopTimer(interaction.guild.id, gameName);
                 let completionMessage = await generateCompletionMessage(winners, losers);
 
                 // deferUpdate した後は editReply で本文を書き換える
@@ -175,6 +174,15 @@ async function handleGameFinish(interaction, gameName, gameTimeSeconds) {
                 .catch(err => console.error('Could not send the timeout message:', err));
         }
     });
+}
+
+// update in place: the document loaded in execute is up to two minutes old by now
+async function stopTimer(guildId, gameName) {
+    try {
+        await GameDetails.updateOne({ guildId, gameName }, { $set: { currentlyActive: false } });
+    } catch (error) {
+        console.error(`Could not stop the timer for ${gameName} in ${guildId}:`, error);
+    }
 }
 
 // the select menus should have given us every name; fetch any that are still missing
