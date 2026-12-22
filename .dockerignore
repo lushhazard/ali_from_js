@@ -1,0 +1,10 @@
+.git
+.github
+node_modules
+db
+tmp
+scoreboards
+config.json
+.env
+Dockerfile
+.dockerignore
