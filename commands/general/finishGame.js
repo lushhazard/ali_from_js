@@ -184,12 +184,22 @@ async function handleGameFinish(interaction, gameName, gameTimeSeconds, roundId)
                     });
                     return;
                 }
-                await updateScoreboard(finalWinners, finalLosers, interaction, gameName, gameTimeSeconds, playerNames);
+                // the results are in the game log now; a scoreboard failure shouldn't undo the rest
+                let scoreboardFailed = false;
+                try {
+                    await updateScoreboard(finalWinners, finalLosers, interaction, gameName, gameTimeSeconds, playerNames);
+                } catch (error) {
+                    console.error(`Could not update the scoreboard for ${gameName} in ${interaction.guild.id}:`, error);
+                    scoreboardFailed = true;
+                }
                 await stopTimer(interaction.guild.id, gameName);
                 const awardResult = await awardSmooches(interaction.guild.id, gameName, gameLogId, finalWinners, finalLosers, botIds);
                 const betResult = await settleBets(interaction.guild.id, gameName, roundId, finalWinners, finalLosers);
                 let completionMessage = await generateCompletionMessage(finalWinners, finalLosers, awardResult);
                 completionMessage += betNotes(betResult);
+                if (scoreboardFailed) {
+                    completionMessage += `\n-# error: the results are saved, but Ali couldn't update everyone's scoreboard and stats.`;
+                }
 
                 // deferUpdate した後は editReply で本文を書き換える
                 await collectedInteraction.editReply({
@@ -201,6 +211,14 @@ async function handleGameFinish(interaction, gameName, gameTimeSeconds, roundId)
         } catch (err) {
             console.error('Error handling collected interaction:', err);
             // ここで落とさず、ログだけ残して処理を続ける
+            // after Done, don't leave the menu up with buttons that no longer do anything
+            if (collectedInteraction.customId === 'done' && collectedInteraction.deferred) {
+                collector.stop('error');
+                await collectedInteraction.editReply({
+                    content: `-# error:\nMy notebook caught on fire while writing this game down... Ali apologizes, my friend.`,
+                    components: [],
+                }).catch(replyErr => console.error('Could not send the error reply:', replyErr));
+            }
         }
     });
 
