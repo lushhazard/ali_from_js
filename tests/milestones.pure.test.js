@@ -159,3 +159,68 @@ describe('progress', () => {
         assert.deepEqual(m.describeProgress([], [], 5000), { next: null, progress: 0 });
     });
 });
+
+describe('the /milestones embed', () => {
+    const { buildMilestonesEmbed, owedLines } = require('../commands/general/milestones');
+    const at = new Date('2026-12-03T12:00:00Z');
+    const unix = Math.floor(at.getTime() / 1000);
+    const summary = (entries, extra = {}) => ({
+        enabled: true,
+        channelId: null,
+        entries,
+        ...m.describeProgress(entries, entries.filter(e => e.reached).map(e => e.amount), extra.balance ?? 0),
+        ...extra,
+    });
+    const row = (amount, label, reached) => ({ amount, label, reached, reachedAt: reached ? at : null });
+    const build = (s, options = {}) => buildMilestonesEmbed(s, { displayName: 'Matt', self: true, pings: true, balance: 380, ...options }).toJSON();
+
+    test('some reached: ticks with dates, the next one with a bar, and the pings footer', () => {
+        const embed = build(summary([row(100, 'Pouch', true), row(250, 'Regular', true), row(500, 'Silk_Trader', false)], { balance: 380 }));
+        assert.equal(embed.color, 0xC9A227);
+        assert.equal(embed.title, '💋 Smooch milestones for Matt');
+        assert.equal(embed.description, [
+            `✅ **100 S** · Pouch · <t:${unix}:d>`,
+            `✅ **250 S** · Regular · <t:${unix}:d>`,
+            '▫️ **500 S** · Silk\\_Trader',
+        ].join('\n'));
+        assert.deepEqual(embed.fields, [{ name: 'Next up: Silk\\_Trader', value: '▰▰▰▰▰▰▰▰▱▱  380 / 500 S · 120 S to go' }]);
+        assert.equal(embed.footer.text, 'Pings are on · /milestones pings to change');
+    });
+
+    test('none reached', () => {
+        const embed = build(summary([row(100, 'Pouch', false)], { balance: 50 }), { balance: 50, pings: false });
+        assert.equal(embed.description, '▫️ **100 S** · Pouch');
+        assert.equal(embed.fields[0].value, '▰▰▰▰▰▱▱▱▱▱  50 / 100 S · 50 S to go');
+        assert.equal(embed.footer.text, 'Pings are off · /milestones pings to change');
+    });
+
+    test('all reached', () => {
+        const embed = build(summary([row(100, 'Pouch', true)], { balance: 200 }));
+        assert.deepEqual(embed.fields, [{ name: 'Next up', value: 'Every milestone reached. Ali is impressed.' }]);
+    });
+
+    test('no milestones', () => {
+        const embed = build(summary([]));
+        assert.match(embed.description, /^This bazaar has no milestones yet, my friend\./);
+        assert.equal(embed.fields, undefined);
+    });
+
+    test('switched off: the list plus a note', () => {
+        const embed = build(summary([row(100, 'Pouch', false)], { enabled: false, balance: 0 }));
+        assert.equal(embed.description, '▫️ **100 S** · Pouch\n-# Milestone celebrations are switched off in this bazaar.');
+    });
+
+    test("someone else's: their name, and no footer", () => {
+        const embed = build(summary([row(100, 'Pouch', false)]), { displayName: 'Someone*Else', self: false });
+        assert.equal(embed.title, '💋 Smooch milestones for Someone\\*Else');
+        assert.equal(embed.footer, undefined);
+    });
+
+    test('owed celebrations, one line each', () => {
+        assert.equal(owedLines([]), '');
+        assert.equal(
+            owedLines([{ amount: 500, label: 'Silk Trader' }]),
+            '🎉 You passed **500 S** while Ali was looking the other way. Consider yourself celebrated, *Silk Trader*!',
+        );
+    });
+});
