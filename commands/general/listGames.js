@@ -1,9 +1,10 @@
-const { SlashCommandBuilder } = require('discord.js');
+const { SlashCommandBuilder, InteractionContextType } = require('discord.js');
 const GameDetails = require('../../models/gameDetailsSchema'); // Import the updated game details schema
 
 module.exports = {
     data: new SlashCommandBuilder()
         .setName('listgames')
+        .setContexts(InteractionContextType.Guild) // needs a server: reads interaction.guild
         .setDescription('Shows all the games currently tracked in this server.'),
 
     async execute(interaction) {

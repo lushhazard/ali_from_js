@@ -1,10 +1,11 @@
-const { SlashCommandBuilder } = require('discord.js');
+const { SlashCommandBuilder, InteractionContextType } = require('discord.js');
 const GameDetails = require('../../models/gameDetailsSchema');
 const { openRound } = require('../../lib/smooches');
 
 module.exports = {
     data: new SlashCommandBuilder()
         .setName('startgame')
+        .setContexts(InteractionContextType.Guild) // needs a server: reads interaction.guild
         .setDescription('Start a timer for a game in this server.')
         .addStringOption(option =>
             option.setName('game')
