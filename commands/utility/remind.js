@@ -78,6 +78,7 @@ module.exports = {
                         .setAutocomplete(true)
                         .setRequired(true)))
         .setContexts(InteractionContextType.Guild, InteractionContextType.BotDM),
+    handleButton,
     async autocomplete(interaction) {
         const focused = interaction.options.getFocused(true);
         if (focused.name === 'reminder') return autocompleteReminders(interaction, focused.value);
@@ -451,4 +452,59 @@ async function cancel(interaction) {
         allowedMentions: noPings,
     });
     await removeButtons(interaction, cancelled);
+}
+
+// ---- buttons: remind_join_<id>, remind_leave_<id>, remind_cancel_<id> ----
+// routed here from index.js by customId, so they keep working after a restart
+
+function ephemeral(interaction, content) {
+    return interaction.reply({ content, flags: MessageFlags.Ephemeral, allowedMentions: noPings });
+}
+
+// the button's own message, which is the confirmation
+async function dropButtons(interaction) {
+    try {
+        await interaction.message?.edit({ components: [] });
+    } catch (err) {
+        console.error('Could not remove the reminder buttons:', err.message);
+    }
+}
+
+async function handleButton(interaction) {
+    const match = /^remind_(join|leave|cancel)_([a-f\d]{24})$/.exec(interaction.customId);
+    if (!match) return ephemeral(interaction, 'That button has gone stale, my friend.');
+    const [, action, id] = match;
+    const userId = interaction.user.id;
+
+    if (action === 'join') {
+        if (interaction.user.bot) return ephemeral(interaction, "Ali doesn't remind machines.");
+        const { status, reminder } = await reminders.joinReminder(id, userId);
+        if (status === 'joined') return ephemeral(interaction, `Ali will ring for you too, <t:${seconds(reminder.dueAt)}:R>.`);
+        if (status === 'already') return ephemeral(interaction, "You're already in my book for that one, my friend.");
+        if (status === 'full') return ephemeral(interaction, `-# error:\nThat reminder is packed tighter than a spice cart. ${MAX_TARGETS} people is my limit.`);
+        if (status === 'private') return ephemeral(interaction, 'That reminder is private, my friend.');
+        return ephemeral(interaction, goneText(reminder));
+    }
+
+    if (action === 'leave') {
+        const { status, reminder } = await reminders.leaveReminder(id, userId);
+        if (status === 'left') return ephemeral(interaction, "Struck you off that one. Ali won't bother you.");
+        if (status === 'left_and_cancelled') {
+            await ephemeral(interaction, "Struck you off, and nobody's left, so I tore the page out.");
+            return dropButtons(interaction);
+        }
+        if (status === 'not_on') return ephemeral(interaction, "You're not on that one, my friend. Nothing to strike off.");
+        return ephemeral(interaction, goneText(reminder));
+    }
+
+    // cancel
+    const reminder = await reminders.findReminder(id);
+    if (!reminder || reminder.status !== 'pending') return ephemeral(interaction, goneText(reminder));
+    if (!reminders.canCancel(reminder, userId, interaction.memberPermissions)) {
+        return ephemeral(interaction, 'nuh uh! Only the one who set it (or a moderator) can tear that page out.');
+    }
+    const cancelled = await reminders.cancelReminder(id, userId);
+    if (!cancelled) return ephemeral(interaction, goneText(await reminders.findReminder(id)));
+    await ephemeral(interaction, `Torn out of the notebook: **${shortText(reminder.message, 200)}**.`);
+    return dropButtons(interaction);
 }
