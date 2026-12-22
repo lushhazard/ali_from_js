@@ -4,7 +4,7 @@
 // Two checks, both on the source with comments stripped:
 //   1. no file but lib/smooches.js has an $inc or $set (or $setOnInsert) that touches `balance`
 //   2. no file but lib/smooches.js (and OTHER_WALLET_WRITERS) that requires models/walletSchema
-//      calls a write method on the model (Wallet.updateOne, .create, .bulkWrite, ...), uses its
+//      calls a write method on the model (Wallet.updateOne, .create, .bulkWrite, .deleteOne, ...), uses its
 //      raw .collection, or calls .save() on anything. This catches plain updates,
 //      `wallet.balance += 5; save()`, $mul/$min/$max and computed keys too. Writes to other models
 //      in the same file are fine (the backfill script writes ledger rows and reads wallets).
@@ -24,7 +24,7 @@ const OTHER_WALLET_WRITERS = [];
 const BALANCE_OPERATORS = [/\$inc[^}]*\bbalance\b/, /\$set[^}]*\bbalance\b/];
 const WALLET_REQUIRE = /require\(\s*['"][^'"]*models\/walletSchema(?:\.js)?['"]\s*\)/g;
 const BOUND_REQUIRE = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*require\(\s*['"][^'"]*models\/walletSchema(?:\.js)?['"]\s*\)\s*;?/g;
-const WRITE_METHODS = 'updateOne|updateMany|findOneAndUpdate|findByIdAndUpdate|bulkWrite|create|insertMany|replaceOne|findOneAndReplace|save|collection';
+const WRITE_METHODS = 'updateOne|updateMany|findOneAndUpdate|findByIdAndUpdate|bulkWrite|create|insertMany|replaceOne|findOneAndReplace|deleteOne|deleteMany|findOneAndDelete|findByIdAndDelete|save|collection';
 const SAVE_CALL = /\.\s*save\s*\(/;
 
 // block comments, then line comments (not the // in a URL like https://)
@@ -103,6 +103,10 @@ describe('the guard patterns themselves', () => {
             'Wallet.findByIdAndUpdate(id, { ...changes })',
             "Wallet.collection.updateOne(f, { $set: { ['bal' + 'ance']: 1 } })",
             'const doc = await Wallet.findOne(f);\ndoc.set(key, 1);\nawait doc.save();',
+            'Wallet.deleteOne({ guildId, userId })',
+            'Wallet.deleteMany({ guildId })',
+            'Wallet.findOneAndDelete({ guildId, userId })',
+            'Wallet.findByIdAndDelete(id)',
         ]) {
             assert.ok(writesWallets(withWallet(code)), code);
         }
