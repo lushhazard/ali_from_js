@@ -70,16 +70,9 @@ module.exports = {
                     const partnerImage = await loadImage(cardImageUrl(partnerResponse.data));
                     ctx.drawImage(partnerImage, cardw * x + smallwOffset, smallhOffset, smallw, smallh);
                 }
-		else if (data.keywords.some(keyword => keyword.toLowerCase().includes('partner'))) {
-		    let partnerResponse
-                    while (true) {
-		        partnerResponse = await axios.get('https://api.scryfall.com/cards/random?q=o%3Apartner');
-		        if (!(partnerResponse.data.keywords.some(keyword => keyword.toLowerCase().includes('partner with')))) {
-			    break
-			}
-		    }
-                    const partnerImgUrl = partnerResponse.data.data[0].image_uris.normal;
-                    const partnerImage = await loadImage(partnerImgUrl);
+                else if (data.keywords.some(keyword => keyword.toLowerCase().includes('partner'))) {
+                    const partner = await randomPartnerFor(data);
+                    const partnerImage = await loadImage(cardImageUrl(partner));
                     ctx.drawImage(partnerImage, cardw * x + smallwOffset, smallhOffset, smallw, smallh);
                 }
                 if (data.keywords.some(keyword => keyword.toLowerCase().includes('choose a background'))) {
@@ -125,4 +118,14 @@ function partnerWithName(card) {
     const match = oracleText.match(/Partner with ([^(\n]+)/);
     if (!match) throw new Error(`No "Partner with" name found on ${card.name}`);
     return match[1].trim();
+}
+
+// a random generic-Partner commander that isn't the commander itself
+async function randomPartnerFor(card) {
+    const query = 'is:commander keyword:partner -keyword:"partner with"';
+    for (let attempt = 0; attempt < 3; attempt++) {
+        const response = await axios.get('https://api.scryfall.com/cards/random', { params: { q: query } });
+        if (response.data.name !== card.name) return response.data;
+    }
+    throw new Error(`Could not find a partner for ${card.name}`);
 }
