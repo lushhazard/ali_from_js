@@ -108,6 +108,67 @@ describe('smooches: balance-change hook', { skip: dbSkip }, () => {
         assert.equal(console.error.mock.callCount(), 2);
     });
 
+    test('async listeners are awaited before credit returns', async () => {
+        await s.getWallet(G, 'W');
+        const heard = [];
+        const unsubscribe = s.onBalanceChange(async change => {
+            await new Promise(resolve => setTimeout(resolve, 20));
+            heard.push(change.after);
+        });
+        try {
+            await s.credit(G, 'W', 4, 'admin');
+            assert.deepEqual(heard, [54]);
+            await s.debit(G, 'W', 4, 'admin');
+            assert.deepEqual(heard, [54, 50]);
+        } finally {
+            unsubscribe();
+        }
+    });
+
+    test('a listener can unsubscribe itself mid-dispatch without the others missing the change', async () => {
+        await s.getWallet(G, 'V');
+        const once = [];
+        const always = [];
+        const unsubscribeOnce = s.onBalanceChange(change => {
+            once.push(change.after);
+            unsubscribeOnce();
+        });
+        const unsubscribeAlways = s.onBalanceChange(change => { always.push(change.after); });
+        try {
+            await s.credit(G, 'V', 1, 'admin');
+            await s.credit(G, 'V', 1, 'admin');
+        } finally {
+            unsubscribeOnce();
+            unsubscribeAlways();
+        }
+        assert.deepEqual(once, [51]);
+        assert.deepEqual(always, [51, 52]);
+    });
+
+    test('a failed ledger write is logged, and the credit and listeners still go ahead', async t => {
+        // its own server, so the ledger-adds-up check below isn't thrown off by the missing row
+        const G2 = 'guild2';
+        await s.getWallet(G2, 'F');
+        const errors = t.mock.method(console, 'error', () => {});
+        t.mock.method(Ledger, 'create', async () => { throw new Error('disk full'); }, { times: 1 });
+        let changes;
+        try {
+            changes = await recordChanges(async () => {
+                assert.equal(await s.credit(G2, 'F', 7, 'admin'), 57);
+            });
+        } finally {
+            t.mock.restoreAll();
+        }
+        assert.deepEqual(pick(changes), [{ userId: 'F', before: 50, after: 57, delta: 7, reason: 'admin', ref: null }]);
+        assert.equal(errors.mock.callCount(), 1);
+        assert.match(String(errors.mock.calls[0].arguments[0]), /ledger row/);
+        assert.equal((await Wallet.findOne({ guildId: G2, userId: 'F' }).lean()).balance, 57);
+        assert.equal(await Ledger.countDocuments({ guildId: G2, userId: 'F' }), 1); // only the welcome row
+        // and the next write works again
+        await s.credit(G2, 'F', 1, 'admin');
+        assert.equal(await Ledger.countDocuments({ guildId: G2, userId: 'F' }), 2);
+    });
+
     test('10 concurrent credits: 10 calls, ending at exactly 51..60', async () => {
         await s.getWallet(G, 'P');
         const changes = await recordChanges(() => Promise.all(
