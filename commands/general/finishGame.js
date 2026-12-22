@@ -4,6 +4,7 @@ const GameDetails = require('../../models/gameDetailsSchema');
 const getGameModel = require('../../models/scoreboardSchema');
 const User = require('../../models/userSchema');
 const { payAwards, formatSmooches, closeBetting, settleRound } = require('../../lib/smooches');
+const { buildGameLog } = require('../../lib/gameLog');
 
 
 module.exports = {
@@ -71,13 +72,21 @@ module.exports = {
                 console.error(`Could not close betting for ${gameName} in ${guildId}:`, error);
             }
         }
+        // how the game was timed, for the log. A typed time wins over a running timer,
+        // but the timer's start is still a real fact about the game.
+        const timerRunning = gameDetails.currentlyActive && gameDetails.gameTime;
+        const meta = {
+            durationSource: providedTime != null ? 'manual' : 'timer',
+            startedAt: timerRunning ? new Date(gameDetails.gameTime) : null,
+            startedBy: gameDetails.currentlyActive ? gameDetails.startedBy ?? null : null,
+        };
         // if time is already available, proceed with the game results
         // the timer is stopped on Done, so an abandoned menu leaves it running
-        await handleGameFinish(interaction, gameName, gameTimeSeconds, roundId);
+        await handleGameFinish(interaction, gameName, gameTimeSeconds, roundId, meta);
     },
 };
 
-async function handleGameFinish(interaction, gameName, gameTimeSeconds, roundId) {
+async function handleGameFinish(interaction, gameName, gameTimeSeconds, roundId, meta) {
     const winnersSelect = new UserSelectMenuBuilder()
         .setCustomId('winners')
         .setPlaceholder('Select winners')
@@ -174,7 +183,7 @@ async function handleGameFinish(interaction, gameName, gameTimeSeconds, roundId)
                 await collectedInteraction.deferUpdate();
 
                 await fillMissingNames([...finalWinners, ...finalLosers], playerNames, interaction.client);
-                const gameLogId = await registerGameResults(finalWinners, finalLosers, interaction, gameName, gameTimeSeconds, playerNames, roundId);
+                const gameLogId = await registerGameResults(finalWinners, finalLosers, interaction, gameName, gameTimeSeconds, playerNames, roundId, meta, botIds);
                 if (!gameLogId) {
                     // nothing else has been recorded yet (scoreboard, timer, awards, bets), so the user can just retry
                     doneHandled = false;
@@ -276,27 +285,26 @@ async function fillMissingNames(playerIds, playerNames, client) {
     }
 }
 
-async function registerGameResults(winners, losers, interaction, gameName, gameTimeSeconds, playerNames, roundId) {
+// meta: { durationSource, startedAt, startedBy } from execute
+async function registerGameResults(winners, losers, interaction, gameName, gameTimeSeconds, playerNames, roundId, meta, botIds) {
     try {
         if (gameTimeSeconds == null) {
             throw new Error('Game duration is missing.');
         }
         const guildId = interaction.guild.id;
-        const toDetails = userId => ({
-            playerId: String(userId),
-            playerName: playerNames.get(userId) ?? 'Unknown',
-        });
-        const winnerDetails = winners.map(toDetails);
-        const loserDetails = losers.map(toDetails);
-        const gameLog = new GameLog({
+        const gameLog = new GameLog(buildGameLog({
             guildId,
             gameName,
-            winners: winnerDetails,
-            losers: loserDetails,
-            gameDuration: gameTimeSeconds,
-            roundId: roundId ?? null,
-            timestamp: new Date(),
-        });
+            winners,
+            losers,
+            playerNames,
+            botIds,
+            gameTimeSeconds,
+            ...meta,
+            finishedBy: interaction.user.id,
+            channelId: interaction.channelId,
+            roundId,
+        }));
         await gameLog.save();
         console.log(`Game results saved for ${gameName} in ${guildId}`);
         return gameLog._id;
