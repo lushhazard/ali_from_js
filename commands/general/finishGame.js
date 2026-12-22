@@ -4,6 +4,7 @@ const GameDetails = require('../../models/gameDetailsSchema');
 const getGameModel = require('../../models/scoreboardSchema');
 const User = require('../../models/userSchema');
 const { payAwards, formatSmooches, closeBetting, settleRound } = require('../../lib/smooches');
+const { flushMilestones } = require('../../lib/milestones');
 
 
 module.exports = {
@@ -207,6 +208,8 @@ async function handleGameFinish(interaction, gameName, gameTimeSeconds, roundId)
                     components: [],
                 });
                 collector.stop();
+                // last, so a slow flush can't run into the menu's time limit
+                await flushMilestones(collectedInteraction);
             }
         } catch (err) {
             console.error('Error handling collected interaction:', err);

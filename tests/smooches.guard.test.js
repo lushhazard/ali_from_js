@@ -20,7 +20,7 @@ const ROOT = path.join(__dirname, '..');
 const OWNER = 'lib/smooches.js';
 // files that write wallet fields other than the balance (e.g. a settings flag). Check 1 still
 // applies to them. Keep their wallet writes small, and never let them touch `balance`.
-const OTHER_WALLET_WRITERS = [];
+const OTHER_WALLET_WRITERS = ['lib/milestones.js']; // milestonePings
 const BALANCE_OPERATORS = [/\$inc[^}]*\bbalance\b/, /\$set[^}]*\bbalance\b/];
 const WALLET_REQUIRE = /require\(\s*['"][^'"]*models\/walletSchema(?:\.js)?['"]\s*\)/g;
 const BOUND_REQUIRE = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*require\(\s*['"][^'"]*models\/walletSchema(?:\.js)?['"]\s*\)\s*;?/g;

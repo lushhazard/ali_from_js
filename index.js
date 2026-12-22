@@ -5,6 +5,7 @@ const config = require('./config.json');
 const { initWatchers, startWatcher, getWebsite, stopWatchers } = require('./commands/utility/startWatcher.js');
 const Watcher = require('./models/watcherSchema.js');
 const PendingApproval = require('./models/pendingApprovalSchema.js');
+const { flushMilestones } = require('./lib/milestones.js'); // also registers the milestone listener
 const mongoose = require('mongoose');
 
 // new client instance
@@ -61,6 +62,8 @@ client.on(Events.InteractionCreate, async interaction => {
 
         try {
             await command.execute(interaction);
+            // celebrate any milestone the command's Smooches reached, below its reply
+            if (interaction.inGuild()) await flushMilestones(interaction, { userId: interaction.user.id });
         } catch (error) {
             console.error(error);
             try {
