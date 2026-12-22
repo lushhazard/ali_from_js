@@ -5,7 +5,6 @@ const Watcher = require('../../models/watcherSchema.js');
 const fs = require('fs');
 const config = require('../../config.json');
 const crypto = require('node:crypto');
-const pendingApprovals = require('../../index.js');
 
 const activeWatchers = new Map(); // memory cache: url+userId → interval handle
 

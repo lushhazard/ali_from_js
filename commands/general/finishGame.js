@@ -29,7 +29,7 @@ module.exports = {
         const focusedOption = interaction.options.getFocused(true);
         const filtered = choices.filter(choice => choice.startsWith(focusedOption.value));
         await interaction.respond(
-            filtered.map(choice => ({ name: choice, value: choice })),
+            filtered.slice(0, 25).map(choice => ({ name: choice, value: choice })),
         );
     },
     async execute(interaction) {
@@ -164,7 +164,8 @@ async function handleGameFinish(interaction, gameName, gameTimeSeconds) {
 
     collector.on('end', (_, reason) => {
         if (reason === 'time') {
-            interaction.followUp({ content: '⏳ You took too long! Try again.', components: [] });
+            interaction.followUp({ content: '⏳ You took too long! Try again.', components: [] })
+                .catch(err => console.error('Could not send the timeout message:', err));
         }
     });
 }
