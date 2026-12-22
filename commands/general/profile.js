@@ -48,10 +48,12 @@ module.exports = {
             }
 
             // a graph that fails to draw only costs the image
-            const image = await profiles.renderProfileChart(profile.history, name).catch(error => {
-                console.error('profile: chart failed', error);
-                return null;
-            });
+            const image = await Promise.resolve()
+                .then(() => profiles.renderProfileChart(profile.history, name))
+                .catch(error => {
+                    console.error('profile: chart failed', error);
+                    return null;
+                });
             const { embed } = buildProfileEmbed(profile, {
                 name,
                 avatarURL,
