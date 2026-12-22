@@ -3,7 +3,7 @@ const GameLog = require('../../models/gameLogSchema');
 const GameDetails = require('../../models/gameDetailsSchema');
 const getGameModel = require('../../models/scoreboardSchema');
 const User = require('../../models/userSchema');
-const { payAwards, formatSmooches } = require('../../lib/smooches');
+const { payAwards, formatSmooches, closeBetting, settleRound } = require('../../lib/smooches');
 
 
 module.exports = {
@@ -58,13 +58,22 @@ module.exports = {
                 content: 'Please remember to provide the game duration my friend. (in minutes)',
             });
         }
+        // no more bets once the results are being written down
+        const roundId = gameDetails.roundId;
+        if (roundId) {
+            try {
+                await closeBetting(guildId, gameName, roundId);
+            } catch (error) {
+                console.error(`Could not close betting for ${gameName} in ${guildId}:`, error);
+            }
+        }
         // if time is already available, proceed with the game results
         // the timer is stopped on Done, so an abandoned menu leaves it running
-        await handleGameFinish(interaction, gameName, gameTimeSeconds);
+        await handleGameFinish(interaction, gameName, gameTimeSeconds, roundId);
     },
 };
 
-async function handleGameFinish(interaction, gameName, gameTimeSeconds) {
+async function handleGameFinish(interaction, gameName, gameTimeSeconds, roundId) {
     const winnersSelect = new UserSelectMenuBuilder()
         .setCustomId('winners')
         .setPlaceholder('Select winners')
@@ -156,11 +165,13 @@ async function handleGameFinish(interaction, gameName, gameTimeSeconds) {
                 losers = losers.filter(playerId => !winners.includes(playerId));
 
                 await fillMissingNames([...winners, ...losers], playerNames, interaction.client);
-                const gameLogId = await registerGameResults(winners, losers, interaction, gameName, gameTimeSeconds, playerNames);
+                const gameLogId = await registerGameResults(winners, losers, interaction, gameName, gameTimeSeconds, playerNames, roundId);
                 await updateScoreboard(winners, losers, interaction, gameName, gameTimeSeconds, playerNames);
                 await stopTimer(interaction.guild.id, gameName);
                 const awardResult = await awardSmooches(interaction.guild.id, gameName, gameLogId, winners, losers, botIds);
+                const betResult = await settleBets(interaction.guild.id, gameName, roundId, winners, losers);
                 let completionMessage = await generateCompletionMessage(winners, losers, awardResult);
+                completionMessage += betNotes(betResult);
 
                 // deferUpdate した後は editReply で本文を書き換える
                 await collectedInteraction.editReply({
@@ -205,6 +216,17 @@ async function awardSmooches(guildId, gameName, gameLogId, winners, losers, botI
     }
 }
 
+// returns settleRound's summary, null when there was no round, or { error: true }
+async function settleBets(guildId, gameName, roundId, winners, losers) {
+    if (!roundId) return null;
+    try {
+        return await settleRound(guildId, gameName, roundId, winners, losers);
+    } catch (error) {
+        console.error(`Could not settle bets on ${gameName} in ${guildId} (round ${roundId}):`, error);
+        return { error: true };
+    }
+}
+
 // the select menus should have given us every name; fetch any that are still missing
 async function fillMissingNames(playerIds, playerNames, client) {
     for (const playerId of playerIds) {
@@ -218,7 +240,7 @@ async function fillMissingNames(playerIds, playerNames, client) {
     }
 }
 
-async function registerGameResults(winners, losers, interaction, gameName, gameTimeSeconds, playerNames) {
+async function registerGameResults(winners, losers, interaction, gameName, gameTimeSeconds, playerNames, roundId) {
     try {
         if (gameTimeSeconds == null) {
             throw new Error('Game duration is missing.');
@@ -236,6 +258,7 @@ async function registerGameResults(winners, losers, interaction, gameName, gameT
             winners: winnerDetails,
             losers: loserDetails,
             gameDuration: gameTimeSeconds,
+            roundId: roundId ?? null,
             timestamp: new Date(),
         });
         await gameLog.save();
@@ -358,3 +381,30 @@ function smoochNotes(winners, losers, awardResult) {
     return '';
 }
 
+
+// the betting table's results, under the game's
+function betNotes(betResult) {
+    if (!betResult) return '';
+    if (betResult.error) {
+        return '-# error: the betting table got knocked over. The stakes are safe, an admin can return them with `/smoochadmin refundbets`.\n';
+    }
+    const { pot, bettors } = betResult;
+    if (!bettors.length) return '';
+
+    const winners = bettors.filter(b => b.status === 'won');
+    const losers = bettors.filter(b => b.status === 'lost');
+    const refunded = bettors.filter(b => b.status === 'refunded');
+    const names = list => list.map(b => `<@${b.bettorId}>`).join(', ');
+
+    if (!winners.length) {
+        return '💋 Nobody backed a winner, so every stake goes back to its owner.\n';
+    }
+    let notes = `💋 The pot of ${formatSmooches(pot)} is settled: `
+        + winners.map(b => `<@${b.bettorId}> takes ${formatSmooches(b.payout)}`).join(', ') + '.';
+    if (losers.length) notes += ` Better luck next time, ${names(losers)}.`;
+    notes += '\n';
+    if (refunded.length) {
+        notes += `-# ${names(refunded)}: you backed someone who didn't play, so your stake went back to your purse.\n`;
+    }
+    return notes;
+}
