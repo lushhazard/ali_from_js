@@ -193,7 +193,7 @@ describe('profile: the embed', () => {
         assert.match(field(json, '🕰️ In the bazaar').value, /^Joined <t:\d+:D>\nPurse opened <t:\d+:R>$/);
         assert.equal(field(json, '🏆 Records in this server').value, '🏛️ Longest game in the bazaar: 4h 12m (Twilight imperium)\n🔥 Longest winning streak: 5 wins (Catan)');
         assert.equal(field(json, '🏅 Milestones').value, '100 S · 500 S · 1000 S · 2500 S\nNext: 5000 S (2290 S to go)\n▰▰▰▰▰▱▱▱▱▱');
-        assert.equal(field(json, '🌍 Across all bazaars').value, '112 played · 60 won (54%) · win streak 2\nLongest game: 4h 12m (twilight imperium)');
+        assert.equal(field(json, '🌍 Across all bazaars').value, '112 played · 60 won (54%) · win streak 2\nLongest game: 4h 12m (Twilight imperium)');
     });
 
     test('the image only when one is attached', () => {
