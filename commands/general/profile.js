@@ -39,7 +39,7 @@ module.exports = {
         const avatarURL = member?.displayAvatarURL?.({ size: 128 }) ?? user.displayAvatarURL({ size: 128 });
 
         try {
-            // the queries (and later the graph) can take longer than Discord's 3 seconds
+            // the queries and the graph can take longer than Discord's 3 seconds
             await interaction.deferReply(hidden ? { flags: MessageFlags.Ephemeral } : {});
 
             const profile = await profiles.getProfile(interaction.guild.id, user.id, { createWallet: self });

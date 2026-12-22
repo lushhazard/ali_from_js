@@ -83,8 +83,11 @@ describe('profile: data', { skip: dbSkip }, () => {
 
         assert.deepEqual(profile.global, { gamesPlayed: 49, gamesWon: 45, currentWinStreak: 3, longestGameName: 'catan', longestGameDuration: 7200 });
 
-        // siblings haven't landed yet
-        for (const section of ['extras', 'records', 'milestones', 'history']) assert.equal(profile[section], null, section);
+        // no logged games, no ledger rows, Ali's default milestone ladder (see profile.extras.db.test.js)
+        assert.equal(profile.extras, null);
+        assert.deepEqual(profile.records, []);
+        assert.deepEqual(profile.milestones, { reached: [], next: { amount: 100, label: 'A Jingling Pouch', remaining: 50, progress: 0.5 } });
+        assert.equal(profile.history, null);
     });
 
     test('a round left half-settled counts once, by its strongest status', async () => {

@@ -29,6 +29,7 @@ test('no games: zeros and nulls', () => {
         favouriteGame: null,
         bestGame: null,
         lastPlayedAt: null,
+        lastGameName: null,
         perGame: [],
     });
 });
@@ -47,6 +48,7 @@ test('counts, win rate, time at the table and the longest game', () => {
     assert.equal(summary.totalSeconds, (30 + 26 * 60 + 60) * 60);
     assert.deepEqual(summary.longestGame, { gameName: 'chess', seconds: 26 * 3600, at: logs[1].timestamp });
     assert.equal(summary.lastPlayedAt, logs[2].timestamp);
+    assert.equal(summary.lastGameName, 'catan');
     assert.deepEqual(summary.perGame, [{ gameName: 'catan', played: 2, won: 2 }, { gameName: 'chess', played: 1, won: 0 }]);
 });
 
