@@ -1,7 +1,7 @@
 const {
     SlashCommandBuilder, InteractionContextType, EmbedBuilder, AttachmentBuilder, escapeMarkdown,
 } = require('discord.js');
-const { formatSmooches } = require('../../lib/smooches');
+const { formatSmooches, UNIT } = require('../../lib/smooches');
 const history = require('../../lib/smoochHistory');
 // smoochChart only loads canvas when it draws, so this file loads without a built canvas
 const { renderBalanceChart, cleanLabel, PALETTE, EMBED_COLOUR } = require('../../lib/smoochChart');
@@ -33,7 +33,24 @@ const BOT_REPLY = `Ali's purse is none of your business, my friend.`;
 const QUIET = 'Not a single coin changed hands. A quiet stretch at the bazaar.';
 const ERROR_REPLY = '-# error:\nMy quill snapped while drawing that chart... Ali apologizes for this inconvenience.';
 
+const HISTORY_PERIODS = {
+    '7d': 'last 7 days',
+    '30d': 'last 30 days',
+    '90d': 'last 90 days',
+    '365d': 'last year',
+    all: 'all time',
+};
+
+// the lines of "Where they came from", in this order
+const REASON_LINES = [
+    ['games', 'From games'],
+    ['bets', 'From bets'],
+    ['welcome', 'Welcome purse'],
+    ['admin', 'From the house'],
+];
+
 const signed = n => `${n >= 0 ? '+' : ''}${n}`;
+const signedSmooches = n => `${signed(n)} ${UNIT}`;
 const lastBalance = points => points[points.length - 1].balance;
 
 function addPeriodOption(subcommand) {
@@ -159,6 +176,56 @@ async function graph(interaction) {
     await sendChart(interaction, embed, series, range);
 }
 
+// ---- /smooches history ----
+
+async function purseHistory(interaction) {
+    const guild = interaction.guild;
+    const user = interaction.options.getUser('user') ?? interaction.user;
+    const self = user.id === interaction.user.id;
+    const period = interaction.options.getString('period') ?? DEFAULT_PERIOD;
+
+    // only looks: unlike /wallet, never hands out a welcome purse
+    const owned = await history.hasWallet(guild.id, user.id);
+    const members = owned ? await fetchMembers(guild, [user.id]) : new Map();
+    const name = members.get(user.id)?.displayName ?? user.displayName;
+    const never = self
+        ? `You've never held a single Smooch here, my friend. Finish a game first.`
+        : `*${escapeMarkdown(name)}* has never held a single Smooch in this bazaar. Nothing to draw, my friend.`;
+    if (!owned) return interaction.editReply({ content: never, allowedMentions: { parse: [] } });
+
+    const earliest = period === 'all' ? await history.earliestRow(guild.id, [user.id]) : null;
+    const range = history.periodRange(period, new Date(), earliest);
+    const [found] = await history.getBalanceSeries(guild.id, [user.id], range);
+    if (!found) return interaction.editReply({ content: never, allowedMentions: { parse: [] } });
+
+    const { now, change, high, low } = history.summarize(found.points);
+    const sums = history.sumByReason(found.rows);
+    const sources = REASON_LINES
+        .filter(([key]) => sums[key] !== 0)
+        .map(([key, text]) => `${text} ${signedSmooches(sums[key])}`);
+
+    const owner = self ? 'Your' : `${name}'s`;
+    let description;
+    if (!found.rows.length) description = QUIET;
+    else if (self) description = 'Every coin that passed through your purse, my friend.';
+    else description = `Every coin that passed through *${escapeMarkdown(name)}*'s purse.`;
+
+    const embed = new EmbedBuilder()
+        .setTitle(`${owner} purse, ${HISTORY_PERIODS[period]}`)
+        .setDescription(description)
+        .addFields(
+            { name: 'Now', value: formatSmooches(now), inline: true },
+            { name: 'Change', value: signedSmooches(change), inline: true },
+            { name: 'Highest', value: formatSmooches(high), inline: true },
+            { name: 'Lowest', value: formatSmooches(low), inline: true },
+        )
+        .setFooter({ text: 'Times in UTC' });
+    if (sources.length) embed.addFields({ name: 'Where they came from', value: sources.join('\n') });
+
+    const label = cleanLabel(name) || cleanLabel(user.username) || `someone…${user.id.slice(-4)}`;
+    await sendChart(interaction, embed, [{ label, points: found.points }], range);
+}
+
 module.exports = {
     data: new SlashCommandBuilder()
         .setName('smooches')
@@ -175,6 +242,13 @@ module.exports = {
             }
             return subcommand;
         })
+        .addSubcommand(subcommand => addPeriodOption(subcommand
+            .setName('history')
+            .setDescription('Draw one purse over time, and where its Smooches came from.')
+            .addUserOption(option =>
+                option.setName('user')
+                    .setDescription('Whose purse to draw (default: yours)')
+                    .setRequired(false))))
         .setContexts(InteractionContextType.Guild),
     async execute(interaction) {
         const subcommand = interaction.options.getSubcommand();
@@ -187,7 +261,8 @@ module.exports = {
 
         await interaction.deferReply();
         try {
-            await graph(interaction);
+            if (subcommand === 'graph') await graph(interaction);
+            else await purseHistory(interaction);
         } catch (error) {
             console.error(`/smooches ${subcommand} failed:`, error);
             await interaction.editReply({ content: ERROR_REPLY, embeds: [], files: [] }).catch(console.error);
