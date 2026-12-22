@@ -40,4 +40,10 @@ const gameLogSchema = new Schema({
     voidReason: { type: String, default: null, maxlength: 200 },
 });
 
+// records, the auto range, the award cooldown and the void autocomplete
+gameLogSchema.index({ guildId: 1, gameName: 1, timestamp: -1 });
+// a player's games, for profiles
+gameLogSchema.index({ guildId: 1, 'winners.playerId': 1 });
+gameLogSchema.index({ guildId: 1, 'losers.playerId': 1 });
+
 module.exports = model('GameLog', gameLogSchema);
