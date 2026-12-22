@@ -172,7 +172,7 @@ function startWatcher(client, doc, initialContent) {
 
 // watchers saved before the 1-596 hour limit may still hold an out-of-range interval
 function clampIntervalHours(doc) {
-    const hours = Number(doc.intervalHours);
+    const hours = doc.intervalHours == null ? NaN : Number(doc.intervalHours);
     if (!Number.isFinite(hours)) {
         console.warn(`Watcher ${doc.url} for ${doc.userId} has no valid interval, using ${WATCH_INTERVAL_DEFAULT}h.`);
         return WATCH_INTERVAL_DEFAULT;
