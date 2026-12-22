@@ -5,6 +5,8 @@ const assert = require('node:assert/strict');
 const { MessageFlags } = require('discord.js');
 const { dbSkip, connectTestDb, disconnectTestDb } = require('./helpers/db');
 const profiles = require('../lib/profile');
+const smoochChart = require('../lib/smoochChart');
+const { credit } = require('../lib/smooches');
 const command = require('../commands/general/profile');
 const Wallet = require('../models/walletSchema');
 
@@ -142,6 +144,21 @@ describe('/profile: execute', () => {
         assert.equal(payload.embeds[0].toJSON().image.url, 'attachment://purse.png');
     });
 
+    test('a profile with history draws it through the real renderProfileChart and attaches it', async t => {
+        const from = new Date('2026-11-22T00:00:00Z');
+        const to = new Date('2026-12-22T00:00:00Z');
+        const history = { from, to, points: [{ t: from, balance: 50 }, { t: to, balance: 120 }] };
+        t.mock.method(profiles, 'getProfile', async () => stubProfile({ history }));
+        const drawn = t.mock.method(smoochChart, 'renderBalanceChart', () => Buffer.from('png'));
+        const { interaction, calls } = fakeInteraction();
+        await command.execute(interaction);
+        assert.deepEqual(drawn.mock.calls[0].arguments[0], { series: [{ label: 'Caller', points: history.points }], from, to, compact: true });
+        const [payload] = calls.editReply;
+        assert.equal(payload.files.length, 1);
+        assert.equal(payload.files[0].name, 'purse.png');
+        assert.equal(payload.embeds[0].toJSON().image.url, 'attachment://purse.png');
+    });
+
     test('an error after deferring edits the reply with the error line', async t => {
         t.mock.method(profiles, 'getProfile', async () => { throw new Error('mongo down'); });
         t.mock.method(console, 'error', () => {});
@@ -190,5 +207,21 @@ describe('/profile: execute against mongod', { skip: dbSkip }, () => {
         assert.equal(own.calls.editReply[0].embeds.length, 1);
         const wallet = await Wallet.findOne({ guildId: GUILD, userId: CALLER }).lean();
         assert.equal(wallet.balance, 50);
+    });
+
+    test('a purse that moved: its history reaches the chart and the reply attaches purse.png', async t => {
+        await credit(GUILD, 'mover', 70, 'award', 'game1'); // 50 welcome + 70
+        const drawn = t.mock.method(smoochChart, 'renderBalanceChart', () => Buffer.from('png'));
+        const { interaction, calls } = fakeInteraction({ target: fakeUser('mover'), member: { displayName: 'Mover' } });
+        await command.execute(interaction);
+
+        const [{ series, compact }] = drawn.mock.calls[0].arguments;
+        assert.equal(compact, true);
+        assert.equal(series[0].label, 'Mover');
+        assert.deepEqual(series[0].points.map(point => point.balance), [50, 120, 120]);
+        const [payload] = calls.editReply;
+        assert.equal(payload.files.length, 1);
+        assert.equal(payload.files[0].name, 'purse.png');
+        assert.equal(payload.embeds[0].toJSON().image.url, 'attachment://purse.png');
     });
 });
