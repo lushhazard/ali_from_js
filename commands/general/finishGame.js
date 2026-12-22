@@ -6,6 +6,7 @@ const User = require('../../models/userSchema');
 const { payAwards, formatSmooches, closeBetting, settleRound } = require('../../lib/smooches');
 const { buildGameLog } = require('../../lib/gameLog');
 const { announceRecords } = require('../../lib/records');
+const { flushMilestones } = require('../../lib/milestones');
 
 
 module.exports = {
@@ -219,6 +220,8 @@ async function handleGameFinish(interaction, gameName, gameTimeSeconds, roundId,
                 collector.stop();
                 // its own follow-up after the summary, so a slow scan never delays the results. Never throws.
                 await announceRecords(collectedInteraction, interaction.guild.id, gameName, gameLogId);
+                // milestones after the records message; last, so a slow flush can't run into the menu's time limit
+                await flushMilestones(collectedInteraction);
             }
         } catch (err) {
             console.error('Error handling collected interaction:', err);

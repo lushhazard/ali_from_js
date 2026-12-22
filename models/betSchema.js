@@ -17,5 +17,6 @@ const betSchema = new Schema({
 
 betSchema.index({ roundId: 1, status: 1 });
 betSchema.index({ roundId: 1, bettorId: 1 });
+betSchema.index({ guildId: 1, bettorId: 1 }); // a member's betting record (/profile)
 
 module.exports = model('Bet', betSchema);
