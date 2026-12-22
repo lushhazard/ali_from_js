@@ -176,6 +176,23 @@ describe('milestone commands', { skip: dbSkip }, () => {
         assert.equal(again.replies[0].content, undefined);
     });
 
+    test('/milestones view with a long owed list: the reply fits, and the rest stays owed', async () => {
+        const old = new Date(Date.now() - 60 * 60 * 1000);
+        for (let i = 1; i <= 18; i++) {
+            const amount = 20000 + i;
+            await m.addMilestone(G, { amount, label: `${'L'.repeat(36)}${i}`.slice(0, 40) });
+            await MilestoneReached.create({ guildId: G, userId: 'me', amount, reachedAt: old, balanceThen: 30000, batch: `b${i}` });
+        }
+        await Wallet.create({ guildId: G, userId: 'me', balance: 30000 });
+        const interaction = fakeInteraction({ subcommand: 'view', userId: 'me' });
+        await milestonesCommand.execute(interaction);
+        const { content } = interaction.replies[0];
+        assert.ok(content.length <= 2000, `${content.length}`);
+        const shown = content.split('\n').filter(line => line.startsWith('🎉')).length;
+        assert.match(content, /\.\.\.and \d+ more\./);
+        assert.equal(await MilestoneReached.countDocuments({ guildId: G, userId: 'me', silent: false, announcedAt: null }), 18 - shown);
+    });
+
     test('/milestones view of someone else, and of a bot', async () => {
         const other = { id: 'other', displayName: 'Other', bot: false };
         const interaction = fakeInteraction({ subcommand: 'view', userId: 'me', options: { user: other } });

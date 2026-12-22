@@ -40,11 +40,25 @@ function buildMilestonesEmbed(summary, { displayName, self, pings, balance }) {
     return embed;
 }
 
-// celebrations nobody announced yet, delivered on the member's own /milestones view
-function owedLines(owed) {
-    return owed
-        .map(record => `🎉 You passed **${formatSmooches(record.amount)}** while Ali was looking the other way. Consider yourself celebrated, *${escapeMarkdown(record.label)}*!`)
-        .join('\n');
+const OWED_LIMIT = 1900; // the reply's content, under Discord's 2000
+const OWED_MORE_ROOM = 100; // kept free for the "and N more" line
+
+// celebrations nobody announced yet, delivered on the member's own /milestones view.
+// Returns { content, shown, rest }: the ones that didn't fit are in rest, to stay owed for next time.
+function owedLines(owed, limit = OWED_LIMIT) {
+    const lines = owed.map(record =>
+        `🎉 You passed **${formatSmooches(record.amount)}** while Ali was looking the other way. Consider yourself celebrated, *${escapeMarkdown(record.label)}*!`);
+    if (lines.join('\n').length <= limit) return { content: lines.join('\n'), shown: owed, rest: [] };
+
+    let length = 0;
+    let count = 0;
+    while (count < lines.length && length + (count ? 1 : 0) + lines[count].length <= limit - OWED_MORE_ROOM) {
+        length += (count ? 1 : 0) + lines[count].length;
+        count++;
+    }
+    const rest = owed.slice(count);
+    const more = `-# ...and ${rest.length} more. Ali will cheer for those next time you look, my friend.`;
+    return { content: [...lines.slice(0, count), more].join('\n'), shown: owed.slice(0, count), rest };
 }
 
 module.exports = {
@@ -109,7 +123,10 @@ module.exports = {
                 pings: wallet.milestonePings !== false,
                 balance: wallet.balance,
             });
-            const content = owedLines(owed);
+            const { content, shown, rest } = owedLines(owed);
+            owed = shown;
+            // what doesn't fit in this reply stays owed for the next look
+            await returnOwed(rest).catch(returnError => console.error('Could not keep the milestones owed:', returnError));
             await interaction.reply({ ...(content && { content }), embeds: [embed], allowedMentions: { parse: [] } });
         } catch (error) {
             console.error(error);

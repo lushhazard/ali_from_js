@@ -217,10 +217,23 @@ describe('the /milestones embed', () => {
     });
 
     test('owed celebrations, one line each', () => {
-        assert.equal(owedLines([]), '');
-        assert.equal(
-            owedLines([{ amount: 500, label: 'Silk Trader' }]),
-            '🎉 You passed **500 S** while Ali was looking the other way. Consider yourself celebrated, *Silk Trader*!',
-        );
+        assert.deepEqual(owedLines([]), { content: '', shown: [], rest: [] });
+        const one = [{ amount: 500, label: 'Silk Trader' }];
+        assert.deepEqual(owedLines(one), {
+            content: '🎉 You passed **500 S** while Ali was looking the other way. Consider yourself celebrated, *Silk Trader*!',
+            shown: one,
+            rest: [],
+        });
+    });
+
+    test('a long owed list is cut short, and the rest is handed back', () => {
+        const owed = Array.from({ length: 25 }, (_, i) => ({ amount: 1000 + i, label: 'L'.repeat(40) }));
+        const { content, shown, rest } = owedLines(owed);
+        assert.ok(content.length <= 2000, `${content.length}`);
+        assert.ok(shown.length > 0 && rest.length > 0);
+        assert.deepEqual([...shown, ...rest], owed);
+        const lines = content.split('\n');
+        assert.equal(lines.length, shown.length + 1);
+        assert.equal(lines.at(-1), `-# ...and ${rest.length} more. Ali will cheer for those next time you look, my friend.`);
     });
 });
