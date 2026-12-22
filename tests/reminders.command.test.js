@@ -53,7 +53,7 @@ const fakeChannel = {
 
 // records what was sent; reply() can be told to throw
 function fakeInteraction({ sub, options = {}, user = A, inGuild = true, guild = fakeGuild(), appPermissions = BOT_PERMS,
-    memberPermissions = can(), customId = null, message = null, failReply = false } = {}) {
+    memberPermissions = can(PermissionFlagsBits.SendMessages), customId = null, message = null, failReply = false } = {}) {
     const edits = [];
     const interaction = {
         sent: [],
@@ -136,7 +136,7 @@ describe('reminders: /remind', { skip: dbSkip }, () => {
             assert.deepEqual(reply.allowedMentions, { parse: [] });
             const ids = reply.components[0].toJSON().components.map(button => button.custom_id);
             const reminder = await Reminder.findOne().lean();
-            assert.deepEqual(ids, [`remind_join_${reminder._id}`, `remind_cancel_${reminder._id}`]);
+            assert.deepEqual(ids, [`remind_join_${reminder._id}`, `remind_leave_${reminder._id}`, `remind_cancel_${reminder._id}`]);
             assert.deepEqual([reminder.message, reminder.delivery, reminder.messageId, reminder.whenInput], ['buy milk', 'channel', 'msg1', '10m']);
             assert.deepEqual(reminder.targets, [A]);
         });
@@ -171,7 +171,13 @@ describe('reminders: /remind', { skip: dbSkip }, () => {
                 assert.match(reply.content, pattern);
             }
             const mute = last(await run({ sub: 'me', options: { when: '10m', message: 'x' }, appPermissions: can(PermissionFlagsBits.ViewChannel) }));
-            assert.match(mute.content, /can't speak in this channel/);
+            assert.match(mute.content, /^-# error:\nAli can't speak in this channel/);
+            const muted = last(await run({ sub: 'me', options: { when: '10m', message: 'x' }, memberPermissions: can() }));
+            assert.match(muted.content, /You can't speak in this channel yourself, my friend.*private:true/);
+            // a private reminder doesn't post in the channel, so that's fine
+            await run({ sub: 'me', options: { when: '10m', message: 'x', private: true }, memberPermissions: can() });
+            assert.equal(await Reminder.countDocuments({ delivery: 'dm' }), 1);
+            await Reminder.deleteMany({});
             assert.equal(await Reminder.countDocuments(), 0);
         });
 
@@ -242,7 +248,8 @@ describe('reminders: /remind', { skip: dbSkip }, () => {
                 [{ who: 'nobody' }, {}, /Who should Ali remind/],
                 [{ who: `<@${A}>` }, {}, /anyone else/],
                 [{ who: `<@&${QUIET}>` }, {}, /isn't mentionable and you can't mention everyone/],
-                [{ who: `<@&${QUIET}>` }, { memberPermissions: can(PermissionFlagsBits.MentionEveryone) }, /Ali isn't allowed to mention everyone/],
+                [{ who: `<@&${QUIET}>` }, { memberPermissions: can(PermissionFlagsBits.SendMessages, PermissionFlagsBits.MentionEveryone) }, /Ali isn't allowed to mention everyone/],
+                [{ who: `<@${B}>` }, { memberPermissions: can() }, /You can't speak in this channel yourself/],
                 [{ who: `<@${B}>` }, { inGuild: false }, /need a server/],
             ];
             for (const [options, extra, pattern] of cases) {
@@ -269,6 +276,12 @@ describe('reminders: /remind', { skip: dbSkip }, () => {
         beforeEach(async () => {
             await run({ sub: 'me', options: { when: '1h', message: 'buy milk' } });
             id = String((await Reminder.findOne().lean())._id);
+        });
+
+        test('someone who joined a personal reminder can count themselves out', async () => {
+            await press(`remind_join_${id}`, B);
+            assert.match(last(await press(`remind_leave_${id}`, B)).content, /Struck you off that one/);
+            assert.deepEqual((await Reminder.findById(id).lean()).targets, [A]);
         });
 
         test('join, already, leave', async () => {

@@ -153,16 +153,14 @@ function joinAnd(items) {
     return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 }
 
-function buttonsFor(reminder, { leave }) {
+// every channel reminder gets all three: anyone who joins needs a way back out
+function buttonsFor(reminder) {
     const id = String(reminder._id);
-    const row = new ActionRowBuilder().addComponents(
+    return [new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId(`remind_join_${id}`).setLabel('Remind me too').setEmoji('🔔').setStyle(ButtonStyle.Secondary),
-    );
-    if (leave) {
-        row.addComponents(new ButtonBuilder().setCustomId(`remind_leave_${id}`).setLabel('Count me out').setStyle(ButtonStyle.Secondary));
-    }
-    row.addComponents(new ButtonBuilder().setCustomId(`remind_cancel_${id}`).setLabel('Cancel').setStyle(ButtonStyle.Danger));
-    return [row];
+        new ButtonBuilder().setCustomId(`remind_leave_${id}`).setLabel('Count me out').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId(`remind_cancel_${id}`).setLabel('Cancel').setStyle(ButtonStyle.Danger),
+    )];
 }
 
 // send the confirmation. The reminder already exists (its _id is in the buttons), so if
@@ -226,12 +224,33 @@ function readMessage(interaction) {
     return interaction.options.getString('message', true).trim();
 }
 
+const sendFlag = interaction => (interaction.channel?.isThread?.()
+    ? PermissionFlagsBits.SendMessagesInThreads
+    : PermissionFlagsBits.SendMessages);
+
 // can Ali post in this channel later? (a normal message, not an interaction reply)
 function botCanPost(interaction) {
     const perms = interaction.appPermissions;
     if (!perms) return true;
-    const send = interaction.channel?.isThread?.() ? PermissionFlagsBits.SendMessagesInThreads : PermissionFlagsBits.SendMessages;
-    return perms.has([PermissionFlagsBits.ViewChannel, send]);
+    return perms.has([PermissionFlagsBits.ViewChannel, sendFlag(interaction)]);
+}
+
+// slash commands work in channels where you can't talk; Ali shouldn't post for you there
+function memberCanPost(interaction) {
+    const perms = interaction.memberPermissions;
+    if (!perms) return true;
+    return perms.has(sendFlag(interaction));
+}
+
+// -> a refusal text, or null if a channel reminder may ring here
+function channelProblem(interaction, { group }) {
+    if (!memberCanPost(interaction)) {
+        return group
+            ? "You can't speak in this channel yourself, my friend, so Ali won't ring here for you. Try a channel where you can."
+            : "You can't speak in this channel yourself, my friend, so Ali won't ring here for you. Try `private:true`.";
+    }
+    if (!botCanPost(interaction)) return CANT_POST;
+    return null;
 }
 
 const CANT_POST = "Ali can't speak in this channel. Try `private:true`, or ask a mod for my permissions.";
@@ -248,7 +267,8 @@ async function remindMe(interaction) {
     const inGuild = interaction.inGuild();
     const isPrivate = interaction.options.getBoolean('private') ?? false;
     const delivery = isPrivate || !inGuild ? 'dm' : 'channel';
-    if (delivery === 'channel' && !botCanPost(interaction)) return refuse(interaction, CANT_POST);
+    const problem = delivery === 'channel' ? channelProblem(interaction, { group: false }) : null;
+    if (problem) return refuse(interaction, problem);
 
     const created = await reminders.createReminder({
         guildId: interaction.guildId ?? null,
@@ -271,7 +291,7 @@ async function remindMe(interaction) {
 
     await confirm(interaction, reminder, {
         content,
-        components: delivery === 'channel' ? buttonsFor(reminder, { leave: false }) : [],
+        components: delivery === 'channel' ? buttonsFor(reminder) : [],
         ephemeral: isPrivate && inGuild,
     });
 }
@@ -314,7 +334,8 @@ async function remindGroup(interaction) {
 
     const when = await readWhen(interaction);
     if (when.error) return refuse(interaction, when.error);
-    if (!botCanPost(interaction)) return refuse(interaction, CANT_POST);
+    const problem = channelProblem(interaction, { group: true });
+    if (problem) return refuse(interaction, problem);
 
     let role = null;
     if (roleIds.length) {
@@ -370,7 +391,7 @@ async function remindGroup(interaction) {
     if (leftOut) content += `\n${leftOut}`;
     if (when.note) content += `\n${when.note}`;
 
-    await confirm(interaction, reminder, { content, components: buttonsFor(reminder, { leave: true }) });
+    await confirm(interaction, reminder, { content, components: buttonsFor(reminder) });
 }
 
 // ---- /remind list ----
