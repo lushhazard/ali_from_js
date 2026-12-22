@@ -48,11 +48,13 @@ module.exports = {
         const providedTime = interaction.options.getNumber('time');
         let gameTimeSeconds = providedTime != null ? Math.round(providedTime * 60) : null;
 
-        if (gameTimeSeconds == null && gameDetails.currentlyActive) {
+        // a running game with no (valid) start time can't be timed: ask for the duration instead
+        if (gameTimeSeconds == null && gameDetails.currentlyActive && gameDetails.gameTime) {
             const gameStartTime = gameDetails.gameTime;
             // convert milliseconds to seconds
             gameTimeSeconds = Math.floor((Date.now() - gameStartTime) / 1000);
         }
+        if (!Number.isFinite(gameTimeSeconds)) gameTimeSeconds = null;
 
         if (gameTimeSeconds == null) {
             return await interaction.reply({
@@ -158,22 +160,46 @@ async function handleGameFinish(interaction, gameName, gameTimeSeconds, roundId)
                         flags: MessageFlags.Ephemeral
                     });
                 }
+                // Ali stands in for "nobody", so it never counts as a player, and a winner can't also lose
+                const botId = interaction.client.user.id;
+                const finalWinners = winners.filter(playerId => playerId !== botId);
+                const finalLosers = losers.filter(playerId => playerId !== botId && !finalWinners.includes(playerId));
+                if (!finalWinners.length && !finalLosers.length) {
+                    return collectedInteraction.reply({
+                        content: `My friend, a game with nobody in it? Ali can't write that down. Pick at least one real player.`,
+                        flags: MessageFlags.Ephemeral
+                    });
+                }
                 doneHandled = true;
                 await collectedInteraction.deferUpdate();
 
-                let botId = interaction.client.user.id;
-                losers = losers.filter(playerId => !(playerId === botId));
-                winners = winners.filter(playerId => !(playerId === interaction.client.user.id));
-                losers = losers.filter(playerId => !winners.includes(playerId));
-
-                await fillMissingNames([...winners, ...losers], playerNames, interaction.client);
-                const gameLogId = await registerGameResults(winners, losers, interaction, gameName, gameTimeSeconds, playerNames, roundId);
-                await updateScoreboard(winners, losers, interaction, gameName, gameTimeSeconds, playerNames);
+                await fillMissingNames([...finalWinners, ...finalLosers], playerNames, interaction.client);
+                const gameLogId = await registerGameResults(finalWinners, finalLosers, interaction, gameName, gameTimeSeconds, playerNames, roundId);
+                if (!gameLogId) {
+                    // nothing else has been recorded yet (scoreboard, timer, awards, bets), so the user can just retry
+                    doneHandled = false;
+                    await collectedInteraction.editReply({
+                        content: `-# error:\nMy notebook slipped and Ali couldn't write the results down. Press **Done** to try again, my friend.`,
+                        components: [row1, row2, row3],
+                    });
+                    return;
+                }
+                // the results are in the game log now; a scoreboard failure shouldn't undo the rest
+                let scoreboardFailed = false;
+                try {
+                    await updateScoreboard(finalWinners, finalLosers, interaction, gameName, gameTimeSeconds, playerNames);
+                } catch (error) {
+                    console.error(`Could not update the scoreboard for ${gameName} in ${interaction.guild.id}:`, error);
+                    scoreboardFailed = true;
+                }
                 await stopTimer(interaction.guild.id, gameName);
-                const awardResult = await awardSmooches(interaction.guild.id, gameName, gameLogId, winners, losers, botIds);
-                const betResult = await settleBets(interaction.guild.id, gameName, roundId, winners, losers);
-                let completionMessage = await generateCompletionMessage(winners, losers, awardResult);
+                const awardResult = await awardSmooches(interaction.guild.id, gameName, gameLogId, finalWinners, finalLosers, botIds);
+                const betResult = await settleBets(interaction.guild.id, gameName, roundId, finalWinners, finalLosers);
+                let completionMessage = await generateCompletionMessage(finalWinners, finalLosers, awardResult);
                 completionMessage += betNotes(betResult);
+                if (scoreboardFailed) {
+                    completionMessage += `\n-# error: the results are saved, but Ali couldn't update everyone's scoreboard and stats.`;
+                }
 
                 // deferUpdate した後は editReply で本文を書き換える
                 await collectedInteraction.editReply({
@@ -185,6 +211,14 @@ async function handleGameFinish(interaction, gameName, gameTimeSeconds, roundId)
         } catch (err) {
             console.error('Error handling collected interaction:', err);
             // ここで落とさず、ログだけ残して処理を続ける
+            // after Done, don't leave the menu up with buttons that no longer do anything
+            if (collectedInteraction.customId === 'done' && collectedInteraction.deferred) {
+                collector.stop('error');
+                await collectedInteraction.editReply({
+                    content: `-# error:\nMy notebook caught on fire while writing this game down... Ali apologizes, my friend.`,
+                    components: [],
+                }).catch(replyErr => console.error('Could not send the error reply:', replyErr));
+            }
         }
     });
 
