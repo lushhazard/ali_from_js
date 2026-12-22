@@ -4,6 +4,7 @@ const GameDetails = require('../../models/gameDetailsSchema');
 const getGameModel = require('../../models/scoreboardSchema');
 const User = require('../../models/userSchema');
 const { payAwards, formatSmooches, closeBetting, settleRound } = require('../../lib/smooches');
+const { flushMilestones } = require('../../lib/milestones');
 
 
 module.exports = {
@@ -206,6 +207,7 @@ async function handleGameFinish(interaction, gameName, gameTimeSeconds, roundId)
                     content: completionMessage,
                     components: [],
                 });
+                await flushMilestones(collectedInteraction);
                 collector.stop();
             }
         } catch (err) {
