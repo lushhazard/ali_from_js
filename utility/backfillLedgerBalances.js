@@ -8,6 +8,10 @@
 //   - mismatches: purses whose ledger doesn't end at their wallet balance
 // Rows of concurrent changes that landed slightly out of order aren't reported (see orderRows in
 // lib/smoochHistory.js).
+// A gap among old rows is reported at the first row of that old run (usually the welcome purse),
+// not where the row was really lost: old rows don't know their balance, so that can't be told.
+// Known edge case: an old row and a new row of the same purse written less than 2 s apart (during
+// the deploy) and stored out of order can show a spurious gap of the old row's delta.
 //
 //   node utility/backfillLedgerBalances.js           (dry run)
 //   node utility/backfillLedgerBalances.js --write
@@ -61,6 +65,9 @@ async function main() {
     try {
         const { users, rowsFilled, gaps, mismatches } = await backfill({ write });
         console.log(`users: ${users}, rows ${write ? 'filled' : 'to fill'}: ${rowsFilled}, gaps: ${gaps.length}, mismatches: ${mismatches.length}`);
+        if (gaps.length) {
+            console.log('A gap among old rows is pinned to the first row of that old run (usually the welcome purse), not to where the row was really lost.');
+        }
         if (!write && rowsFilled) console.log('Dry run: nothing was written. Run again with --write to fill them in.');
     } finally {
         await mongoose.disconnect();
