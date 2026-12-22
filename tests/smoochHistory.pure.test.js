@@ -115,6 +115,13 @@ describe('buildSeries', () => {
             .map(p => p.balance), [50, 55, 55]);
     });
 
+    test('balances from lost rows never go below 0', () => {
+        // the welcome row was lost, so the old rows add up to less than nothing
+        const rows = [ledgerRow(daysAgo(20), -40), ledgerRow(daysAgo(10), 30)];
+        assert.deepEqual(h.buildSeries(0, rows, from, NOW).map(p => p.balance), [0, 0, 0, 0]);
+        assert.deepEqual(h.buildSeries(-5, [], from, NOW).map(p => p.balance), [0, 0]);
+    });
+
     test('no rows: a flat line with a start balance, nothing without', () => {
         assert.deepEqual(h.buildSeries(40, [], from, NOW), [{ t: from, balance: 40 }, { t: NOW, balance: 40 }]);
         assert.deepEqual(h.buildSeries(null, [], from, NOW), []);
