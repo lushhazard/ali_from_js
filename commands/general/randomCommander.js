@@ -52,12 +52,11 @@ module.exports = {
                 const response = await axios.get(finalUrl);
                 const data = response.data;
 
-                if (!data || !data.image_uris) {
+                // double-faced cards keep their images on card_faces, not on the card itself
+                const cardImgUrl = cardImageUrl(data);
+                if (!cardImgUrl) {
                     return interaction.editReply("There was an error fetching the commander.");
                 }
-
-                let cardImgUrl = data.layout === 'modal_dfc' || data.layout === 'transform' ?
-                    data.card_faces[0].image_uris.normal : data.image_uris.normal;
 
                 // load the card image
                 const cardImage = await loadImage(cardImgUrl);
@@ -68,7 +67,7 @@ module.exports = {
                     const partnerQuery = encodeURIComponent(data.oracle_text.match(/Partner with (.*?)(?=\s|$)/)[1]);
 		    console.log(`partner with: ${partnerQuery}`)
                     const partnerResponse = await axios.get(`https://api.scryfall.com/cards/search?q=${partnerQuery}`);
-                    const partnerImgUrl = partnerResponse.data.data[0].image_uris.normal;
+                    const partnerImgUrl = cardImageUrl(partnerResponse.data.data[0]);
                     const partnerImage = await loadImage(partnerImgUrl);
                     ctx.drawImage(partnerImage, cardw * x + smallwOffset, smallhOffset, smallw, smallh);
                 }
@@ -86,13 +85,13 @@ module.exports = {
                 }
                 if (data.keywords.some(keyword => keyword.toLowerCase().includes('choose a background'))) {
                     const backgroundResponse = await axios.get('https://api.scryfall.com/cards/random?q=t%3Abackground');
-                    const backgroundImgUrl = backgroundResponse.data.image_uris.normal;
+                    const backgroundImgUrl = cardImageUrl(backgroundResponse.data);
                     const backgroundImage = await loadImage(backgroundImgUrl);
                     ctx.drawImage(backgroundImage, cardw * x + smallwOffset, smallhOffset, smallw, smallh);
                 }
                 if (data.keywords.some(keyword => keyword.toLowerCase().includes('friends forever'))) {
                     const ffResponse = await axios.get('https://api.scryfall.com/cards/random?q=o%3A%22friends+forever%22');
-                    const ffImgUrl = ffResponse.data.image_uris.normal;
+                    const ffImgUrl = cardImageUrl(ffResponse.data);
                     const ffImage = await loadImage(ffImgUrl);
                     ctx.drawImage(ffImage, cardw * x + smallwOffset, smallhOffset, smallw, smallh);
                 }
@@ -115,3 +114,8 @@ module.exports = {
         }
     }
 };
+
+// front-face image for single- and double-faced cards (modal_dfc, transform, ...)
+function cardImageUrl(card) {
+    return card?.image_uris?.normal ?? card?.card_faces?.[0]?.image_uris?.normal;
+}
