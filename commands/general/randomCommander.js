@@ -1,7 +1,6 @@
-const { SlashCommandBuilder } = require('discord.js');
+const { AttachmentBuilder, SlashCommandBuilder } = require('discord.js');
 const axios = require('axios');
 const { createCanvas, loadImage } = require('canvas');
-const fs = require('fs');
 const { log } = require('console');
 
 module.exports = {
@@ -85,16 +84,14 @@ module.exports = {
                     ctx.drawImage(ffImage, cardw * x + smallwOffset, smallhOffset, smallw, smallh);
                 }
             }
-            const buffer = canvas.toBuffer('image/jpeg');
-            const filePath = `./tmp/${interaction.user.id}_rcommander.jpeg`
-	    fs.mkdirSync('./tmp',{recursive:true});
-            fs.writeFileSync(filePath, buffer);
+            // sent straight from memory, so two requests at once can't overwrite each other's file
+            const image = new AttachmentBuilder(canvas.toBuffer('image/jpeg'), { name: 'commanders.jpeg' });
 
             // Send the image to Discord
             if (amount === 1) {
-                await interaction.editReply({ content: `Here is your random commander, my friend.`, files: [filePath] });
+                await interaction.editReply({ content: `Here is your random commander, my friend.`, files: [image] });
             } else {
-                await interaction.editReply({ content: `Here are your ${amount} random commanders, my friend.`, files: [filePath] });
+                await interaction.editReply({ content: `Here are your ${amount} random commanders, my friend.`, files: [image] });
             }
 
         } catch (error) {
