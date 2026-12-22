@@ -91,9 +91,11 @@ async function getWebsite(targetUrl) {
             'User-Agent': 'Mozilla/5.0 (compatible; alifromjs/1.0)',
             'Accept': 'text/html,application/xhtml+xml',
         },
-        decompress: true
+        decompress: true,
+        // keep JSON (and anything else) as raw text instead of letting axios parse it
+        responseType: 'text',
     });
-    const content = sanitizeHTML(response.data);
+    const content = sanitizeHTML(String(response.data));
     const hash = simpleHash(content);
     return { content, hash };
 }
