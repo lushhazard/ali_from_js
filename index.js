@@ -20,7 +20,10 @@ const client = new Client({
 client.commands = new Collection();
 
 const foldersPath = path.join(__dirname, 'commands');
-const commandFolders = fs.readdirSync(foldersPath);
+// only folders: a stray file here (e.g. .DS_Store) would make the readdirSync below throw
+const commandFolders = fs.readdirSync(foldersPath, { withFileTypes: true })
+    .filter(entry => entry.isDirectory())
+    .map(entry => entry.name);
 
 for (const folder of commandFolders) {
     const commandsPath = path.join(foldersPath, folder);
