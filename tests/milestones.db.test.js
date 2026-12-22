@@ -144,6 +144,31 @@ describe('milestones', { skip: dbSkip }, () => {
             assert.equal(source.channel.sent.length, 1);
         });
 
+        test('a claim that fails leaves only its own record owed; the rest go out', async t => {
+            t.mock.method(console, 'error', () => {});
+            for (const userId of ['f1', 'f2', 'f3']) await s.credit(G, userId, 60, 'award');
+            const original = MilestoneReached.findOneAndUpdate;
+            let calls = 0;
+            t.mock.method(MilestoneReached, 'findOneAndUpdate', function (...args) {
+                calls++;
+                if (calls === 2) return { lean: () => Promise.reject(new Error('boom')) };
+                return original.apply(this, args);
+            });
+            const source = fakeSource();
+            await m.flushMilestones(source);
+            MilestoneReached.findOneAndUpdate.mock.restore();
+
+            assert.equal(source.channel.sent.length, 1);
+            const announced = (await records()).filter(record => record.announcedAt);
+            assert.equal(announced.length, 2);
+            for (const record of announced) assert.match(source.channel.sent[0].content, new RegExp(`<@${record.userId}>`));
+            // the one that failed is still owed, and the next flush delivers it
+            const again = fakeSource();
+            await m.flushMilestones(again);
+            assert.equal(again.channel.sent.length, 1);
+            assert.equal((await records({ announcedAt: null })).length, 0);
+        });
+
         test('the welcome purse can cross a milestone', async () => {
             await m.addMilestone(G, { amount: 50 });
             await s.getWallet(G, 'new');
