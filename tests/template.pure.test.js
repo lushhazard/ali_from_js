@@ -29,8 +29,10 @@ describe('fillTemplate', () => {
         assert.equal(fillTemplate('{constructor} {toString} {name}', { name: 'x' }), '{constructor} {toString} x');
     });
 
-    test('no values: the text comes back unchanged', () => {
+    test('no values, or null: the text comes back unchanged', () => {
         assert.equal(fillTemplate('hello {user}'), 'hello {user}');
+        assert.equal(fillTemplate('hello {user}', null), 'hello {user}');
+        assert.equal(fillTemplate('hello {user}', undefined), 'hello {user}');
     });
 });
 
