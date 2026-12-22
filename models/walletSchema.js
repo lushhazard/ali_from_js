@@ -6,7 +6,7 @@ const walletSchema = new Schema({
     userId: { type: String, required: true },
     balance: { type: Number, default: 0, min: 0 },
     totalAwarded: { type: Number, default: 0 }, // earned from finished games
-    totalBetWon: { type: Number, default: 0 }, // paid out on winning bets
+    totalBetWon: { type: Number, default: 0 }, // net winnings on winning bets (payout minus stake)
     totalBetLost: { type: Number, default: 0 }, // stakes lost on losing bets
     createdAt: { type: Date, default: Date.now },
 });

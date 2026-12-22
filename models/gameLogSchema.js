@@ -16,6 +16,7 @@ const gameLogSchema = new Schema({
         }
     ],
     gameDuration: { type: Number, required: true }, // Duration of the game in seconds
+    roundId: { type: String, default: null }, // betting round this game settled, if any
     awards: [
         {
             _id: false,

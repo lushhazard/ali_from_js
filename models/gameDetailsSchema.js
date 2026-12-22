@@ -17,6 +17,8 @@ const gameDetailsSchema = new Schema({
     trackedAt: { type: Date, default: Date.now },
     gamesPlayed: { type: Number, default: 0 },
     smoochRange: { type: smoochRangeSchema, default: null },
+    roundId: { type: String, default: null }, // the running betting round, if any
+    betsCloseAt: { type: Date, default: null }, // bets are refused after this
 });
 
 gameDetailsSchema.index({ guildId: 1 });
